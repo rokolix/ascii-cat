@@ -648,6 +648,12 @@ class Pencere:
         self.tutulan = None
         self.bolgeler, self.yerlesim = {}, None
         self.kayiyor = False                     # panel animasyonu sürüyor
+        self.buyuk_alan = None                   # tam ekranken kapladığı alan
+        self.hazir_gecis = None                  # başlığa basınca önden hazırlanan geçiş
+        self.boyut_geciyor = False               # tam ekrana geçiş ya da çıkış sürüyor
+        self.onizleme = None                     # üst kenara sürüklerken çıkan gölge
+        self.icerigi_hazirla = lambda: None      # Program verir
+        self.icerik_hazir = lambda: True
         self.olc = None                          # Program verir: içerikteki parçaların yeri
 
         kok.withdraw()
@@ -685,6 +691,7 @@ class Pencere:
         for parca in (self.baslik, yazi):
             parca.bind("<Button-1>", self.tut)
             parca.bind("<B1-Motion>", self.surukle)
+            parca.bind("<ButtonRelease-1>", self.birak)
             parca.bind("<Double-Button-1>", lambda _: self.buyut_kucult())
 
         self.panel_pencere = tk.Toplevel(kok, bg=ZEMIN)
@@ -696,6 +703,7 @@ class Pencere:
         tepe.pack(fill="x")
         tepe.bind("<Button-1>", self.tut)
         tepe.bind("<B1-Motion>", self.surukle)
+        tepe.bind("<ButtonRelease-1>", self.birak)
         self.panel = tk.Frame(govde, bg=ZEMIN)
         self.panel.pack(fill="both", expand=True)
         # İkinci şerit yalnızca tam ekranda, panelin sağ kenarında görünür
@@ -761,7 +769,10 @@ class Pencere:
         """
         ana, panel = self.tanitici(), self.tanitici(self.panel_pencere)
         USER32.SetWindowLongPtrW(panel, -8, ana if bagla else None)
-        if not bagla:
+        if bagla:
+            # Bağlamak sırayı değiştirmez: panel hâlâ arkadaysa ana pencereyi onun altına al
+            USER32.SetWindowPos(ana, panel, 0, 0, 0, 0, 0x1 | 0x2 | 0x10)
+        else:
             # konum ve boyuta dokunmadan ana pencerenin hemen arkasında göster
             USER32.SetWindowPos(panel, ana, 0, 0, 0, 0, 0x1 | 0x2 | 0x10 | 0x40)
 
@@ -777,22 +788,42 @@ class Pencere:
         USER32.SetWindowLongW(h, -20, (ek & ~0x80) | 0x40000)   # TOOLWINDOW yok, APPWINDOW var
         stil = USER32.GetWindowLongW(h, -16)
         USER32.SetWindowLongW(h, -16, stil | 0x20000 | 0x80000)  # küçültülebilir + sistem menüsü
-        USER32.ShowWindow(self.tanitici(self.panel_pencere), 0)
+        panel = self.tanitici(self.panel_pencere)
+        USER32.ShowWindow(panel, 0)
+        for pencere in (h, panel):   # geçişlerde görünmez yapılabilsinler
+            USER32.SetWindowLongW(pencere, -20,
+                                  USER32.GetWindowLongW(pencere, -20) | 0x80000)
+        self.gorunur(True)
         self.uygula()
         USER32.ShowWindow(h, 5)
         USER32.SetForegroundWindow(h)
 
-    def calisma_alani(self):
-        """Pencerenin bulunduğu ekranın görev çubuğu dışındaki alanı."""
-        if hasattr(self, "ana"):
-            x, y = self.ana[0] + self.ana[2] // 2, self.ana[1] + self.ana[3] // 2
-        else:
-            x, y = 0, 0
+    def gorunur(self, acik):
+        for pencere in (self.kok, self.panel_pencere):
+            USER32.SetLayeredWindowAttributes(self.tanitici(pencere), 0, 255 if acik else 0, 2)
+
+    def calisma_alani(self, nokta=None):
+        """Pencerenin (ya da verilen noktanın) ekranındaki, görev çubuğu dışında kalan alan."""
+        if nokta is None:
+            if self.buyuk:
+                return self.buyuk_alan
+            nokta = (0, 0)
+            if hasattr(self, "ana"):
+                nokta = self.ana[0] + self.ana[2] // 2, self.ana[1] + self.ana[3] // 2
         bilgi = EkranBilgisi(cbSize=ctypes.sizeof(EkranBilgisi))
-        USER32.GetMonitorInfoW(USER32.MonitorFromPoint(wintypes.POINT(x, y), 2),
+        USER32.GetMonitorInfoW(USER32.MonitorFromPoint(wintypes.POINT(*nokta), 2),
                                ctypes.byref(bilgi))
         r = bilgi.rcWork
         return r.left, r.top, r.right, r.bottom
+
+    def dis_sinir(self):
+        """Panel dahil bütün programın ekrandaki (x, y, en, boy) değeri."""
+        if self.buyuk:
+            sol, ust, sag, alt = self.buyuk_alan
+            return sol, ust, sag - sol, alt - ust
+        p = self.panel_su_an
+        x, y, en, boy = self.ana
+        return x + round(self.kayma * p / self.panel_en) - p, y, en + p, boy
 
     def indir(self):
         USER32.ShowWindow(self.tanitici(), 6)
@@ -835,9 +866,9 @@ class Pencere:
                             width=self.px(26), height=serit_boy)
             self.icerik.place(x=ic_x + serit, y=ust_boy, width=en - ic_x - serit,
                               height=boy - ust_boy)
+            self.kedi.place(x=baslik_x + self.px(13), rely=0.5, anchor="w")
+            self.baslik_yazisi.place(x=baslik_x + self.px(47), rely=0.5, anchor="w")
             self.kok.update_idletasks()
-        self.kedi.place(x=baslik_x + self.px(13), rely=0.5, anchor="w")
-        self.baslik_yazisi.place(x=baslik_x + self.px(47), rely=0.5, anchor="w")
 
         tasma = -self.px(40)  # bu kadar dışarı taşan köşe düz görünür
         if self.buyuk:
@@ -880,6 +911,8 @@ class Pencere:
     # --- panel animasyonu ---
 
     def panel_ac_kapa(self):
+        if self.boyut_geciyor:
+            return
         if self.buyuk:
             if not self.kayiyor:
                 self.tam_ekranda_ac_kapa()
@@ -905,9 +938,8 @@ class Pencere:
         """Tam ekranda gerçek pencere bir kerede yerleşir, hareketi TamEkranGecisi çizer."""
         self.kayiyor = True
         gecis = TamEkranGecisi(self)
-        gecis.cek(self.panel_acik)
+        gecis.baslat(self.panel_acik)
         self.panel_acik = not self.panel_acik
-        gecis.goster()
         self.panel_su_an = self.panel_en if self.panel_acik else 0
         self.uygula()
         self.paneli_bagla(True)
@@ -924,13 +956,8 @@ class Pencere:
             self.animasyon, self.kayiyor = None, False
 
         def basla():
-            # Görüntü alınmadan önce her şeyin boyanması kesin bitsin
-            for h in (self.tanitici(), panel):
-                USER32.RedrawWindow(h, None, None, 0x1 | 0x80 | 0x100)
-            self.kok.update()
-            if not self.kok.children:   # bu arada program kapatıldı
+            if not self.boyamayi_bitir():
                 return
-            ctypes.windll.dwmapi.DwmFlush()
             gecis.cek(self.panel_acik)
             gecis.oynat(self.panel_acik, bitti)
 
@@ -962,12 +989,82 @@ class Pencere:
     def tut(self, olay):
         self.konumu_oku()
         self.tutulan = (olay.x_root, olay.y_root, list(self.ana))
+        self.hazir_gecisi_sil()
+        if self.buyuk and not self.animasyon:
+            self.hazir_gecis = BoyutGecisi(self)   # çekilirse geçiş beklemeden başlasın
+
+    def hazir_gecisi_sil(self):
+        if self.hazir_gecis:
+            self.hazir_gecis.temizle()
+            self.hazir_gecis = None
 
     def surukle(self, olay):
-        if self.tutulan and not self.buyuk and not self.animasyon:
-            x, y, ana = self.tutulan
-            self.ana[0], self.ana[1] = ana[0] + olay.x_root - x, ana[1] + olay.y_root - y
-            self.uygula()
+        if not self.tutulan or self.animasyon:   # geçiş sürerken fareyi BoyutGecisi izler
+            return
+        x, y, ana = self.tutulan
+        if self.buyuk:
+            if abs(olay.x_root - x) > 6 or abs(olay.y_root - y) > 6:
+                self.cekip_kucult(olay)
+            return
+        self.ana[0], self.ana[1] = ana[0] + olay.x_root - x, ana[1] + olay.y_root - y
+        self.uygula()
+        self.onizle(self.ust_kenarda(olay))
+
+    def birak(self, olay):
+        """Pencere ekranın üst kenarında bırakıldıysa tam ekran yapar."""
+        tutulan, self.tutulan = self.tutulan, None
+        kenarda = self.onizleme is not None
+        self.onizle(None)
+        self.hazir_gecisi_sil()
+        if not tutulan or not kenarda or self.buyuk or self.animasyon:
+            return
+        alan = self.calisma_alani((olay.x_root, olay.y_root))
+        # Tam ekrandan çıkınca sürüklemeden önceki yerine dönsün; o yer başka ekrandaysa ortala
+        self.ana = list(tutulan[2])
+        if self.calisma_alani() != alan:
+            self.ana[0] = (alan[0] + alan[2] - self.ana[2]) // 2
+            self.ana[1] = (alan[1] + alan[3] - self.ana[3]) // 2
+        self.buyut_kucult(alan)
+
+    def ust_kenarda(self, olay):
+        """Fare ekranın üst kenarındaysa o ekranın alanı, değilse None."""
+        alan = self.calisma_alani((olay.x_root, olay.y_root))
+        return alan if olay.y_root <= alan[1] + 2 else None
+
+    def onizle(self, alan):
+        """Bırakınca pencerenin kaplayacağı yeri gölge olarak gösterir."""
+        if alan is None:
+            if self.onizleme:
+                self.onizleme.destroy()
+                self.onizleme = None
+        elif not self.onizleme:
+            sol, ust, sag, alt = alan
+            pay = self.px(8)
+            en, boy = sag - sol - 2 * pay, alt - ust - 2 * pay
+            self.onizleme = tk.Toplevel(self.kok, bg="black")
+            self.onizleme.withdraw()
+            self.onizleme.overrideredirect(True)
+            self.onizleme.geometry(f"{en}x{boy}+{sol + pay}+{ust + pay}")
+            self.onizleme.update_idletasks()
+            cam_yap(self.tanitici(self.onizleme))
+            self.onizleme.deiconify()
+            self.onizleme.update_idletasks()
+            USER32.SetWindowPos(self.tanitici(self.onizleme), self.tanitici(), 0, 0, 0, 0,
+                                0x1 | 0x2 | 0x10)
+
+    def cekip_kucult(self, olay):
+        """Tam ekrandayken başlıktan çekilince pencereyi farenin altında küçültür."""
+        x, y, _ = self.tutulan
+        sol, ust, sag, _ = self.buyuk_alan
+        p, en = self.panel_su_an, self.ana[2]
+        if p and x - sol < p:      # panelin üstünden tutulmuş
+            ana_x = olay.x_root - (x - sol) + p
+        else:                      # başlığın aynı oranındaki yerinden tutulmuş gibi olsun
+            oran = (x - sol - p) / (sag - sol - p)
+            ana_x = olay.x_root - round(min(max(oran * en, self.px(60)), en - self.px(160)))
+        ana_y = olay.y_root - (y - ust)
+        self.buyut_kucult(ana=[ana_x, ana_y, en, self.ana[3]], fare=(olay.x_root, olay.y_root))
+        self.tutulan = (olay.x_root, olay.y_root, list(self.ana))
 
     def boyutlandir(self, olay, yon):
         if not self.tutulan or self.buyuk or self.animasyon:
@@ -983,17 +1080,396 @@ class Pencere:
             self.ana[3] = max(boy + dy, self.en_az[1])
         self.uygula()
 
-    def buyut_kucult(self):
+    def buyut_kucult(self, alan=None, ana=None, fare=None):
+        """Tam ekrana geçer ya da çıkar. ana, fare: sürükleyerek çıkarken gelinecek yer."""
         if self.animasyon:
             return
-        self.konumu_oku()
-        self.tutulan = None  # çift tıklamanın devamı pencereyi sürüklemesin
-        self.buyuk = not self.buyuk
+        if alan is None:
+            self.konumu_oku()
+            self.tutulan = None  # çift tıklamanın devamı pencereyi sürüklemesin
+        gecis, self.hazir_gecis = self.hazir_gecis or BoyutGecisi(self), None
+        self.boyut_geciyor = self.kayiyor = True
+        if self.buyuk:
+            self.buyuk, self.buyuk_alan = False, None
+            self.ana = ana or self.ana
+            self.kayma = 0 if ana or not self.panel_su_an else max(
+                0, self.calisma_alani()[0] - (self.ana[0] - self.panel_en))
+        else:
+            self.buyuk_alan = alan or self.calisma_alani()
+            self.buyuk = True
+        gecis.basla(fare)   # hareket hemen başlar, pencere bu arada görünmeden hazırlanır
         self.simgeleri_ciz()
         self.uygula()
+        baslangic = time.perf_counter()
+
+        def hazirla():
+            self.icerigi_hazirla()
+            bekle()
+
+        def bekle():
+            # Resmin yeni boyuttaki hali geçişe yetişsin, ama uzun sürerse (GIF) bekleme
+            if not self.icerik_hazir() and time.perf_counter() - baslangic < 0.2:
+                self.animasyon = self.kok.after(4, bekle)
+            elif self.boyamayi_bitir():
+                gecis.yenisi_hazir()
+                bitmesini_bekle()
+
+        def bitmesini_bekle():
+            if not gecis.oynadi.is_set():
+                self.animasyon = self.kok.after(3, bitmesini_bekle)
+                return
+            if fare:   # pencereyi, geçişin fareyi izleyerek geldiği yere koy
+                x, y = gecis.dur()
+                self.ana[:2] = x + self.panel_su_an, y
+                self.uygula()
+            self.gorunur(True)
+            ctypes.windll.dwmapi.DwmFlush()
+            gecis.kapat()
+            self.animasyon, self.boyut_geciyor, self.kayiyor = None, False, False
+
+        self.kok.update_idletasks()
+        self.animasyon = self.kok.after(1, hazirla)
+
+    def boyamayi_bitir(self):
+        """Ekran görüntüsünden önce her şeyi boyatır. Program kapandıysa False döner."""
+        for pencere in (self.kok, self.panel_pencere):
+            USER32.RedrawWindow(self.tanitici(pencere), None, None, 0x1 | 0x80 | 0x100)
+        self.kok.update()
+        if not self.kok.children:
+            return False
+        ctypes.windll.dwmapi.DwmFlush()
+        return True
 
 
-class TamEkranGecisi:
+def fare_durumu():
+    """Farenin yeri ve sol tuşunun basılı olup olmadığı (x, y, basılı)."""
+    nokta = wintypes.POINT()
+    HIZLI_USER32.GetCursorPos(ctypes.byref(nokta))
+    tus = 2 if HIZLI_USER32.GetSystemMetrics(23) else 1   # solaklar için tuşlar yer değiştirmiş
+    return nokta.x, nokta.y, bool(HIZLI_USER32.GetAsyncKeyState(tus) & 0x8000)
+
+
+def sigdir(boyut, en, boy, pay):
+    """Resmin, kenarlarından pay kadar boşluk kalan alana oranı bozulmadan sığan boyutu."""
+    oran = min(max(en - 2 * pay, 50) / boyut[0], max(boy - 2 * pay, 50) / boyut[1], 1)
+    return max(round(boyut[0] * oran), 1), max(round(boyut[1] * oran), 1)
+
+
+def cam_yap(h):
+    """Siyah pencereyi, Windows'un pencere yerleştirirken gösterdiği buzlu cama çevirir."""
+    class Renk(ctypes.Structure):
+        _fields_ = [("durum", ctypes.c_int), ("bayrak", ctypes.c_int),
+                    ("renk", ctypes.c_uint), ("canlandirma", ctypes.c_int)]
+
+    class Veri(ctypes.Structure):
+        _fields_ = [("ozellik", ctypes.c_int), ("veri", ctypes.c_void_p),
+                    ("boyut", ctypes.c_size_t)]
+
+    renk = Renk(3, 0, 0, 0)   # arkasını bulanıklaştır
+    veri = Veri(19, ctypes.cast(ctypes.byref(renk), ctypes.c_void_p), ctypes.sizeof(renk))
+    try:
+        oldu = ctypes.windll.user32.SetWindowCompositionAttribute(wintypes.HWND(h),
+                                                                  ctypes.byref(veri))
+    except AttributeError:
+        oldu = False
+    if not oldu:   # bu Windows desteklemiyorsa düz yarı saydam olsun
+        USER32.SetWindowLongW(h, -20, USER32.GetWindowLongW(h, -20) | 0x80000)
+        USER32.SetLayeredWindowAttributes(h, 0, 90, 2)
+
+
+class Gecis:
+    """Animasyonu, asıl pencerenin görüntülerinden ayrı bir pencereye çizen sınıfların ortağı.
+
+    Asıl pencere bu sırada bir kerede son haline getirilir; yeniden boyanması görülmez.
+    """
+
+    def __init__(self, pencere):
+        self.p, self.nesneler = pencere, []
+        self.ekran = USER32.GetDC(None)
+
+    def pencere_ac(self):
+        # LAYERED | TOOLWINDOW | TOPMOST | NOACTIVATE | TRANSPARENT, WS_POPUP
+        self.h = USER32.CreateWindowExW(0x80000 | 0x80 | 0x8 | 0x8000000 | 0x20, "STATIC", None,
+                                        0x80000000, 0, 0, 1, 1, None, None, None, None)
+
+    def tuval(self, en, boy):
+        dc = GDI32.CreateCompatibleDC(self.ekran)
+        resim = GDI32.CreateCompatibleBitmap(self.ekran, en, boy)
+        self.nesneler.append((dc, resim, GDI32.SelectObject(dc, resim)))
+        return dc
+
+    def yakala(self):
+        """Programın (panel dahil) şu anki görüntüsü."""
+        p, acik = self.p, self.p.panel_acik
+        _, _, en, boy = p.dis_sinir()
+        dc = self.tuval(en, boy)
+        kaynaklar = [(p.kok, 0 if p.buyuk else p.panel_su_an)]
+        if acik:
+            kaynaklar.append((p.panel_pencere, 0))
+        for pencere, x in kaynaklar:
+            w, h = pencere.winfo_width(), pencere.winfo_height()
+            ara = self.tuval(w, h)
+            USER32.PrintWindow(p.tanitici(pencere), ara, 2)
+            self.kopyala(dc, x, 0, w, h, ara, 0, 0)
+        return dc
+
+    # HIZLI ile çağrılanlar Python kilidini bırakmaz. Çok kısa sürerler; her seferinde kilidi
+    # geri almayı beklemek, pencere aynı anda hazırlanırken animasyonu yavaşlatırdı.
+    def kopyala(self, hedef, x, y, en, boy, kaynak, kx, ky):
+        if en > 0 and boy > 0:
+            HIZLI_GDI32.BitBlt(hedef, x, y, en, boy, kaynak, kx, ky, 0xCC0020)
+
+    def cek_uzat(self, hedef, x, y, en, boy, kaynak, kx, ky, k_en, k_boy):
+        if en > 0 and boy > 0:
+            HIZLI_GDI32.StretchBlt(hedef, x, y, en, boy, kaynak, kx, ky, k_en, k_boy, 0xCC0020)
+
+    def cubuk_ciz(self, hedef, x, y, en, kaynak, yer):
+        """Detay sürgüsünü en piksel genişliğinde çizer; yuvarlak tutamağı esnemez."""
+        cx, cy, cx2, cy2 = yer["cubuk"]
+        ilk_en, boy, r = cx2 - cx, cy2 - cy, self.p.px(7)
+        k0, k1 = (r + yer["oran"] * (e - 2 * r) for e in (ilk_en, en))
+        self.boya(hedef, x, y, x + en, y + boy, ZEMIN)
+        uc, kalin = r + 1, self.p.px(5)
+        sol_temiz, sag_temiz = k0 - r - 1 > uc, k0 + r + 1 < ilk_en - uc
+        for temiz, bas, son, sutun, renk in ((sol_temiz, r, round(k1), uc - 1, VURGU),
+                                             (sag_temiz, round(k1), en - r, ilk_en - uc, OLUK)):
+            if temiz:
+                self.cek_uzat(hedef, x + bas, y, son - bas, boy, kaynak, cx + sutun, cy, 1, boy)
+            else:
+                ust = y + (boy - kalin + 1) // 2
+                self.boya(hedef, x + bas, ust, x + son, ust + kalin, renk)
+        if sol_temiz:
+            self.kopyala(hedef, x, y, uc, boy, kaynak, cx, cy)
+        if sag_temiz:
+            self.kopyala(hedef, x + en - uc, y, uc, boy, kaynak, cx2 - uc, cy)
+        tutamak = max(int(k0) - r - 1, 0)
+        self.kopyala(hedef, x + min(max(round(tutamak + k1 - k0), 0), en - 2 * r - 3), y,
+                     min(2 * r + 3, ilk_en - tutamak), boy, kaynak, cx + tutamak, cy)
+
+    def boya(self, dc, x, y, x2, y2, renk):
+        firca = HIZLI_GDI32.CreateSolidBrush(int(renk[5:7] + renk[3:5] + renk[1:3], 16))
+        HIZLI_USER32.FillRect(dc, ctypes.byref(wintypes.RECT(x, y, x2, y2)), firca)
+        HIZLI_GDI32.DeleteObject(firca)
+
+    def goster(self, dc, x, y, en, boy):
+        USER32.UpdateLayeredWindow(
+            self.h, None, ctypes.byref(wintypes.POINT(x, y)), ctypes.byref(wintypes.SIZE(en, boy)),
+            dc, ctypes.byref(wintypes.POINT(0, 0)), 0, None, 4)
+
+    def zamanla(self, sure, ciz, bitince):
+        """ciz(oran) işlevini 0'dan 1'e, sona doğru yavaşlayarak çağırır."""
+        baslangic = time.perf_counter()
+
+        def adim():
+            t = min((time.perf_counter() - baslangic) / sure, 1)
+            if t == 1:
+                bitince()
+                return
+            ciz(1 - (1 - t) ** 3)
+            self.p.animasyon = self.p.kok.after(2, adim)
+
+        adim()
+
+    def temizle(self):
+        for dc, resim, eski in self.nesneler:
+            GDI32.SelectObject(dc, eski)
+            GDI32.DeleteObject(resim)
+            GDI32.DeleteDC(dc)
+        USER32.ReleaseDC(None, self.ekran)
+
+
+class BoyutGecisi(Gecis):
+    """Tam ekrana geçiş ve çıkış.
+
+    Her kare, eski görüntünün parçaları o anki boyuta göre yerleştirilerek çizilir; yazılar ve
+    düğmeler esnemez. Ayrı bir iş parçacığında çalışır, asıl pencere yeniden yerleşirken takılmaz.
+    """
+
+    GECME = 0.08   # yeni görüntüye dönüşmenin süresi (saniye)
+
+    def __init__(self, pencere):
+        super().__init__(pencere)
+        self.ilk, self.ilk_buyuk = pencere.dis_sinir(), pencere.buyuk
+        self.panel, self.ilk_baslik = pencere.panel_su_an, self.baslik_yeri()
+        self.eski, self.yer = self.yakala(), pencere.olc()
+        if not pencere.buyuk:
+            self.koseleri_doldur(self.eski, self.ilk)
+            # ölçüler ana pencereye göre; görüntüde solunda panel de var
+            for ad in ("alan", "cubuk", "resim"):
+                x, y, x2, y2 = self.yer[ad]
+                self.yer[ad] = x + self.panel, y, x2 + self.panel, y2
+        self.yeni, self.izle, self.son_cizilen = None, None, None
+        self.gosterildi, self.oynadi, self.bitir, self.durdur, self.durdu = (
+            threading.Event() for _ in range(5))
+
+    def baslik_yeri(self):
+        p = self.p
+        return p.panel_su_an + (p.px(34) if p.buyuk and p.panel_su_an else 0)
+
+    def basla(self, fare=None):
+        """Pencerenin yeni durumu belli olunca hareketi başlatır. fare: çekilen noktası."""
+        self.hedef, self.son_baslik = self.p.dis_sinir(), self.baslik_yeri()
+        self.sure = 0.15 if fare else 0.22
+        if fare:
+            self.izle = self.hedef[0] - fare[0], self.hedef[1] - fare[1]
+        self.kare = self.tuval(max(self.ilk[2], self.hedef[2]), max(self.ilk[3], self.hedef[3]))
+        GDI32.SetStretchBltMode(self.kare, 3)
+        self.is_parcasi = threading.Thread(target=self.oynat, daemon=True)
+        self.is_parcasi.start()
+        self.gosterildi.wait(0.5)
+        self.p.gorunur(False)
+
+    def yenisi_hazir(self):
+        yeni = self.yakala()
+        if self.ilk_buyuk:
+            self.koseleri_doldur(yeni, self.hedef)
+        self.yeni = yeni, time.perf_counter()
+
+    def dur(self):
+        """Fareyi izlemeyi bırakır, durduğu yeri verir."""
+        self.durdur.set()
+        self.durdu.wait(0.5)
+        return self.hedef[:2]
+
+    def kapat(self):
+        self.bitir.set()
+        self.is_parcasi.join(1)
+        self.temizle()
+
+    def koseleri_doldur(self, dc, sinir):
+        """Yuvarlak köşelerin dışında kalan siyah pikselleri zemin rengiyle kapatır."""
+        _, _, en, boy = sinir
+        r = self.p.px(14)
+        for y in range(r):
+            x = r - int((r * r - (r - y) ** 2) ** 0.5) + 1
+            for sol, sag in ((0, x), (en - x, en)):
+                self.boya(dc, sol, y, sag, y + 1, ZEMIN)
+                self.boya(dc, sol, boy - 1 - y, sag, boy - y, ZEMIN)
+
+    def kose(self, yuvarlaklik, en, boy):
+        cap = round(self.p.px(28) * yuvarlaklik)
+        USER32.SetWindowRgn(self.h, GDI32.CreateRoundRectRgn(0, 0, en + 1, boy + 1, cap, cap),
+                            False)
+
+    def oynat(self):
+        try:
+            self.pencere_ac()
+            self.kare_ciz(0)
+            USER32.ShowWindow(self.h, 8)
+            ctypes.windll.dwmapi.DwmFlush()
+            self.gosterildi.set()
+            baslangic, bitis = time.perf_counter(), None
+            while not self.bitir.is_set():
+                simdi = time.perf_counter()
+                t = min((simdi - baslangic) / self.sure, 1)
+                if self.izle and not self.durdur.is_set():
+                    x, y, basili = fare_durumu()
+                    self.hedef = (x + self.izle[0], y + self.izle[1], *self.hedef[2:])
+                    if not basili:   # bırakıldı: olduğu yerde kalsın
+                        self.izle = None
+                gecme = 0
+                if t == 1 and self.yeni:
+                    bitis = bitis or simdi
+                    gecme = min((simdi - bitis) / self.GECME, 1)
+                self.kare_ciz(1 - (1 - t) ** 3, gecme)
+                if gecme == 1:
+                    self.oynadi.set()
+                if self.durdur.is_set():
+                    self.durdu.set()
+                ctypes.windll.dwmapi.DwmFlush()   # ekranın yenilenmesini bekle
+            USER32.DestroyWindow(self.h)
+        finally:   # bir hata olsa bile asıl pencere görünmez kalmasın
+            for olay in (self.gosterildi, self.oynadi, self.durdu):
+                olay.set()
+
+    def kare_ciz(self, oran, gecme=0):
+        x, y, en, boy = (round(a + (b - a) * oran) for a, b in zip(self.ilk, self.hedef))
+        if self.son_cizilen != (en, boy, gecme):
+            self.son_cizilen = en, boy, gecme
+            if gecme < 1:
+                self.yerlestir(en, boy, oran)
+            if gecme == 1:
+                self.kopyala(self.kare, 0, 0, en, boy, self.yeni[0], 0, 0)
+            elif gecme:
+                MSIMG32.AlphaBlend(self.kare, 0, 0, en, boy, self.yeni[0], 0, 0, en, boy,
+                                   round(255 * gecme) << 16)
+        # Köşe kesimi pencereden önce küçülürse ya da sonra büyürse bir an kenarı kırpar
+        yuvarlaklik = oran if self.ilk_buyuk else 1 - oran
+        if not self.ilk_buyuk:
+            self.kose(yuvarlaklik, en, boy)
+        self.goster(self.kare, x, y, en, boy)
+        if self.ilk_buyuk:
+            self.kose(yuvarlaklik, en, boy)
+
+    def yerlestir(self, en, boy, oran):
+        """Eski görüntünün parçalarını en x boy boyutundaki pencerede olacakları yere koyar."""
+        px, p, yer, kare, eski = self.p.px, self.panel, self.yer, self.kare, self.eski
+        _, _, ilk_en, ilk_boy = self.ilk
+        d_en, d_boy = en - ilk_en, boy - ilk_boy
+        baslik, sol = px(36), p + px(34)
+        self.boya(kare, 0, 0, en, boy, ZEMIN)
+
+        # Başlık: kedi ve ad solda, düğmeler sağda
+        self.kopyala(kare, round(self.ilk_baslik + (self.son_baslik - self.ilk_baslik) * oran), 0,
+                     yer["baslik_en"], baslik, eski, self.ilk_baslik, 0)
+        self.kopyala(kare, en - 3 * px(46), 0, 3 * px(46), baslik, eski, ilk_en - 3 * px(46), 0)
+
+        # Panel: satırların arası açılıp kapanır
+        if p:
+            tablo_y, tablo_boy, satirlar = yer["satirlar"]
+            self.kopyala(kare, 0, baslik, p, tablo_y - baslik, eski, 0, baslik)
+            # Tk, tablodaki fazla yeri satırlara böyle bölüştürür
+            fazla, n, ust = tablo_boy - sum(satirlar), len(satirlar), tablo_y
+            for i, dogal in enumerate(satirlar):
+                (y, h), (yeni_y, yeni_h) = (
+                    (ust + f * i // n, dogal + f * (i + 1) // n - f * i // n)
+                    for f in (fazla, fazla + d_boy))
+                ortak = min(h, yeni_h)
+                self.kopyala(kare, 0, yeni_y + yeni_h // 2 - ortak // 2, p, ortak,
+                             eski, 0, y + h // 2 - ortak // 2)
+                ust += dogal
+        serit_boy = px(230)
+        ilk_y, y = (baslik + (b - baslik - serit_boy) // 2 for b in (ilk_boy, boy))
+        self.kopyala(kare, p + px(7), y, px(26), serit_boy, eski, p + px(7), ilk_y)
+
+        # Resim alanının çerçevesi
+        ax, ay, ax2, ay2 = yer["alan"]
+        bx2, by2, r, ic, ince = ax2 + d_en, ay2 + d_boy, px(16), px(12), px(4)
+        self.boya(kare, ax, ay, bx2, by2, PANEL)
+        for hx, kx in ((ax, ax), (bx2 - r, ax2 - r)):
+            for hy, ky in ((ay, ay), (by2 - r, ay2 - r)):
+                self.kopyala(kare, hx, hy, r, r, eski, kx, ky)
+        for hy, ky in ((ay, ay), (by2 - ince, ay2 - ince)):
+            self.cek_uzat(kare, ax + r, hy, bx2 - ax - 2 * r, ince, eski, ax + r, ky, 1, ince)
+        for hx, kx in ((ax, ax), (bx2 - ince, ax2 - ince)):
+            self.cek_uzat(kare, hx, ay + r, ince, by2 - ay - 2 * r, eski, kx, ay + r, ince, 1)
+        self.boya(kare, ax + ic, ay + ic, bx2 - ic, by2 - ic, PANEL)
+
+        # Resim oranını koruyarak büyür; karşılama yazısı aynı boyda kalır
+        rx, ry, rx2, ry2 = yer["resim"]
+        r_en, r_boy = rx2 - rx, ry2 - ry
+        dx, dy = (bx2 - ax) // 2 - (ax2 - ax) // 2, (by2 - ay) // 2 - (ay2 - ay) // 2
+        if yer["boyut"]:
+            y_en, y_boy = sigdir(yer["boyut"], bx2 - ax, by2 - ay, 12)
+            x, y = ax + (bx2 - ax) // 2 - y_en // 2, ay + (by2 - ay) // 2 - y_boy // 2
+            GDI32.StretchBlt(kare, x, y, y_en, y_boy, eski, rx, ry, r_en, r_boy, 0xCC0020)
+        else:
+            kirp = max(ax + ince - rx - dx, 0)   # dar pencerede çerçevenin dışına taşmasın
+            self.kopyala(kare, rx + dx + kirp, ry + dy, r_en - 2 * kirp, r_boy, eski,
+                         rx + kirp, ry)
+
+        # Alt satırlar: durum yazısı ve Detay solda, Kaydet sağda, aradaki sürgü uzar
+        cx, cy, cx2, cy2 = yer["cubuk"]
+        self.kopyala(kare, sol, by2, min(en, ilk_en) - sol - px(8), cy - px(12) - ay2, eski,
+                     sol, ay2)
+        self.kopyala(kare, sol, cy - px(12) + d_boy, cx - sol, ilk_boy - cy + px(12), eski,
+                     sol, cy - px(12))
+        self.kopyala(kare, cx2 + d_en, cy - px(12) + d_boy, ilk_en - cx2, ilk_boy - cy + px(12),
+                     eski, cx2, cy - px(12))
+        self.cubuk_ciz(kare, cx, cy + d_boy, cx2 - cx + d_en, eski, yer)
+
+
+class TamEkranGecisi(Gecis):
     """Tam ekranda panelin açılıp kapanma animasyonu.
 
     Pencerenin kapalı ve açık halinin görüntüsünü alır, aradaki kareleri bunlardan parça parça
@@ -1001,48 +1477,24 @@ class TamEkranGecisi:
     """
 
     def __init__(self, pencere):
-        self.p = pencere
-        self.sol, self.ust, sag, alt = pencere.calisma_alani()
-        self.en, self.boy = sag - self.sol, alt - self.ust
-        self.goruntu, self.yer, self.nesneler = {}, {}, []
-        self.ekran = USER32.GetDC(None)
-        self.kare = self.tuval()
-        # LAYERED | TOOLWINDOW | TOPMOST | NOACTIVATE | TRANSPARENT, WS_POPUP
-        self.h = USER32.CreateWindowExW(0x80000 | 0x80 | 0x8 | 0x8000000 | 0x20, "STATIC", None,
-                                        0x80000000, self.sol, self.ust, self.en, self.boy,
-                                        None, None, None, None)
-
-    def tuval(self):
-        dc = GDI32.CreateCompatibleDC(self.ekran)
-        resim = GDI32.CreateCompatibleBitmap(self.ekran, self.en, self.boy)
-        eski = GDI32.SelectObject(dc, resim)
-        self.nesneler.append((dc, resim, eski))
-        return dc
+        super().__init__(pencere)
+        self.pencere_ac()
+        self.sinir = pencere.dis_sinir()
+        _, _, self.en, self.boy = self.sinir
+        self.goruntu, self.yer = {}, {}
+        self.kare = self.tuval(self.en, self.boy)
 
     def cek(self, acik):
         """Pencerenin şu anki halini saklar."""
-        dc = self.tuval()
-        USER32.PrintWindow(self.p.tanitici(), dc, 2)
-        if acik:
-            ara = self.tuval()
-            USER32.PrintWindow(self.p.tanitici(self.p.panel_pencere), ara, 2)
-            self.kopyala(dc, 0, 0, self.p.panel_en + self.p.px(34), self.boy, ara, 0, 0)
-        self.goruntu[acik], self.yer[acik] = dc, self.p.olc()
-        self.son = dc
+        self.goruntu[acik], self.yer[acik] = self.yakala(), self.p.olc()
 
-    def kopyala(self, hedef, x, y, en, boy, kaynak, kx, ky):
-        GDI32.BitBlt(hedef, x, y, en, boy, kaynak, kx, ky, 0xCC0020)
+    def kapat(self):
+        USER32.DestroyWindow(self.h)
+        self.temizle()
 
-    def boya(self, x, y, x2, y2, renk):
-        firca = GDI32.CreateSolidBrush(int(renk[5:7] + renk[3:5] + renk[1:3], 16))
-        USER32.FillRect(self.kare, ctypes.byref(wintypes.RECT(x, y, x2, y2)), firca)
-        GDI32.DeleteObject(firca)
-
-    def goster(self, dc=None):
-        USER32.UpdateLayeredWindow(
-            self.h, None, ctypes.byref(wintypes.POINT(self.sol, self.ust)),
-            ctypes.byref(wintypes.SIZE(self.en, self.boy)), dc or self.son,
-            ctypes.byref(wintypes.POINT(0, 0)), 0, None, 4)
+    def baslat(self, acik):
+        self.cek(acik)
+        self.goster(self.goruntu[acik], *self.sinir)
         USER32.ShowWindow(self.h, 8)
 
     def ciz(self, p):
@@ -1056,20 +1508,19 @@ class TamEkranGecisi:
 
         # Resim, görünen alanın ortasında kalacak şekilde kayar (çerçevenin dışına taşmadan)
         rx, ry, rx2, ry2 = yer["resim"]
-        self.boya(rx, ry, rx2, ry2, PANEL)
+        self.boya(self.kare, rx, ry, rx2, ry2, PANEL)
         kayik = rx + p // 2
         self.kopyala(self.kare, kayik, ry, min(rx2 - rx, ax2 - 2 - kayik), ry2 - ry, kapali,
                      rx, ry)
 
         # Alt satırlar: yazılar panelle birlikte kayar, Detay çubuğu kısalır
-        self.boya(0, ay2, yer["cubuk"][2], self.boy, ZEMIN)
+        self.boya(self.kare, 0, ay2, yer["cubuk"][2], self.boy, ZEMIN)
         cx, cy, cx2, cy2 = yer["cubuk"]
         self.kopyala(self.kare, p + serit, ay2, self.en - p - serit, cy - px(12) - ay2, kapali,
                      serit, ay2)
         self.kopyala(self.kare, p + serit, cy - px(12), cx - serit, self.boy - cy + px(12),
                      kapali, serit, cy - px(12))
-        GDI32.StretchBlt(self.kare, cx + p, cy, cx2 - cx - p, cy2 - cy, kapali, cx, cy,
-                         cx2 - cx, cy2 - cy, 0xCC0020)
+        self.cubuk_ciz(self.kare, cx + p, cy, cx2 - cx - p, kapali, yer)
 
         # Panel, şerit ve önizleme çerçevesinin sol kenarı
         kenar = ax - serit + px(16)
@@ -1082,32 +1533,15 @@ class TamEkranGecisi:
 
         # Başlıktaki kedi ve yazı
         bx, b_en = round(p * (tam + serit) / tam), px(160)
-        self.boya(0, 0, bx + b_en, baslik, ZEMIN)
+        self.boya(self.kare, 0, 0, bx + b_en, baslik, ZEMIN)
         self.kopyala(self.kare, bx, 0, b_en, baslik, kapali, 0, 0)
 
     def oynat(self, aciliyor, bitince):
-        baslangic = time.perf_counter()
-
-        def adim():
-            t = min((time.perf_counter() - baslangic) / 0.28, 1)
-            oran = 1 - (1 - t) ** 3
-            if t == 1:
-                self.kapat()
-                bitince()
-                return
+        def ciz(oran):
             self.ciz(round(self.p.panel_en * (oran if aciliyor else 1 - oran)))
-            self.goster(self.kare)
-            self.p.kok.after(4, adim)
+            self.goster(self.kare, *self.sinir)
 
-        adim()
-
-    def kapat(self):
-        USER32.DestroyWindow(self.h)
-        for dc, resim, eski in self.nesneler:
-            GDI32.SelectObject(dc, eski)
-            GDI32.DeleteObject(resim)
-            GDI32.DeleteDC(dc)
-        USER32.ReleaseDC(None, self.ekran)
+        self.zamanla(0.28, ciz, lambda: (self.kapat(), bitince()))
 
 
 class EkranBilgisi(ctypes.Structure):
@@ -1116,8 +1550,12 @@ class EkranBilgisi(ctypes.Structure):
 
 
 USER32 = ctypes.WinDLL("user32")
+USER32.SetLayeredWindowAttributes.argtypes = [wintypes.HWND, wintypes.DWORD, wintypes.BYTE,
+                                              wintypes.DWORD]
 USER32.SetWindowRgn.argtypes = [wintypes.HWND, wintypes.HRGN, wintypes.BOOL]
 GDI32 = ctypes.WinDLL("gdi32")
+MSIMG32 = ctypes.WinDLL("msimg32")
+HIZLI_USER32, HIZLI_GDI32 = ctypes.PyDLL("user32"), ctypes.PyDLL("gdi32")
 H, SAYI = wintypes.HANDLE, ctypes.c_int
 for kitap, ad, sonuc, *girdiler in (
         (USER32, "GetDC", H, H), (USER32, "ReleaseDC", SAYI, H, H),
@@ -1132,10 +1570,14 @@ for kitap, ad, sonuc, *girdiler in (
         (GDI32, "SelectObject", H, H, H), (GDI32, "DeleteObject", SAYI, H),
         (GDI32, "DeleteDC", SAYI, H), (GDI32, "CreateSolidBrush", H, wintypes.DWORD),
         (GDI32, "BitBlt", SAYI, H, SAYI, SAYI, SAYI, SAYI, H, SAYI, SAYI, wintypes.DWORD),
+        (GDI32, "SetStretchBltMode", SAYI, H, SAYI),
+        (MSIMG32, "AlphaBlend", SAYI, H, SAYI, SAYI, SAYI, SAYI, H, SAYI, SAYI, SAYI, SAYI,
+         wintypes.DWORD),
         (GDI32, "StretchBlt", SAYI, H, SAYI, SAYI, SAYI, SAYI, H, SAYI, SAYI, SAYI, SAYI,
          wintypes.DWORD)):
-    islev = getattr(kitap, ad)
-    islev.restype, islev.argtypes = sonuc, girdiler
+    for k in (kitap, {USER32: HIZLI_USER32, GDI32: HIZLI_GDI32}.get(kitap, kitap)):
+        islev = getattr(k, ad)
+        islev.restype, islev.argtypes = sonuc, girdiler
 GDI32.CreateRoundRectRgn.restype = wintypes.HRGN
 USER32.SetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_void_p]
 USER32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND] + [ctypes.c_int] * 4 + [wintypes.UINT]
@@ -1159,7 +1601,9 @@ class Program:
     def __init__(self, kok):
         self.kok = kok
         self.yol = None
-        self.kareler = []
+        self.kareler, self.fotolar, self.sira = [], {}, 0
+        self.boyut = None       # çevrilmiş resmin gerçek boyutu
+        self.gosterilen_is = 0
         self.is_no = 0          # yeni iş başlayınca eskisi geçersiz olur
         self.oynatma = None
         self.bekleyen = None
@@ -1216,6 +1660,8 @@ class Program:
 
         self.durum_yaz("hosgeldin")
         self.pencere.olc = self.parca_yerleri
+        self.pencere.icerigi_hazirla = self.icerigi_boyutla
+        self.pencere.icerik_hazir = lambda: not self.yol or self.gosterilen_is == self.is_no
         self.kuyrugu_oku()
         kayit = self.kayitli_ayarlar()
         if kayit["tema"] != self.tema:
@@ -1312,7 +1758,7 @@ class Program:
         sifirla.pack(side="right")
         self.dugmeler.append(sifirla)
         self.isaretler = [ImageTk.PhotoImage(r) for r in self.isaret_resimleri()]
-        tablo = tk.Frame(panel, bg=ZEMIN)
+        self.tablo = tablo = tk.Frame(panel, bg=ZEMIN)
         tablo.pack(fill="both", expand=True, padx=(18, 14), pady=(0, 14))
         tablo.columnconfigure(1, weight=1)
 
@@ -1477,7 +1923,15 @@ class Program:
 
         alan = yer(self.alan)
         x, y, x2, y2 = self.alan.bbox("icerik")
-        return {"alan": alan, "cubuk": yer(self.surguler["detay"].cubuk),
+        yazi, detay = self.pencere.baslik_yazisi, self.surguler["detay"]
+        ust = self.tablo.winfo_rooty() - self.kok.winfo_rooty()
+        satirlar = [max(parca.winfo_reqheight() for parca in self.tablo.grid_slaves(row=i))
+                    for i in range(self.tablo.grid_size()[1])]
+        return {"alan": alan, "cubuk": yer(detay.cubuk),
+                "oran": (detay.deger - detay.alt_sinir) / (detay.ust_sinir - detay.alt_sinir),
+                "baslik_en": self.pencere.px(47) + yazi.winfo_width(),
+                "satirlar": (ust, self.tablo.winfo_height(), satirlar),
+                "boyut": self.boyut if self.kareler else None,
                 "resim": (alan[0] + x, alan[1] + y, alan[0] + x2, alan[1] + y2)}
 
     def ortala(self):
@@ -1500,6 +1954,16 @@ class Program:
         self.alan.create_text(x, y + 22, text=metin("tikla"), fill=SOLUK,
                               font=("Segoe UI", 12), tags="icerik")
 
+    def icerigi_boyutla(self):
+        """Pencere tam ekrana geçince ya da çıkınca resmi yeni alana uydurur."""
+        if self.yol:
+            if self.kareler:
+                if self.oynatma:
+                    self.kok.after_cancel(self.oynatma)
+                    self.oynatma = None
+                self.oynat(self.sira)
+            self.yenile(hemen=True)
+
     def yenile_gecikmeli(self):
         if not self.yol:
             return
@@ -1507,11 +1971,11 @@ class Program:
             self.kok.after_cancel(self.bekleyen)
         self.bekleyen = self.kok.after(200, self.yenile)
 
-    def yenile(self):
+    def yenile(self, hemen=False):
         if self.bekleyen:
             self.kok.after_cancel(self.bekleyen)
             self.bekleyen = None
-        if self.pencere.kayiyor:   # animasyon sürerken işlemciyi meşgul etme
+        if self.pencere.kayiyor and not hemen:   # animasyon sürerken işlemciyi meşgul etme
             self.yenile_gecikmeli()
             return
         self.is_no += 1
@@ -1541,7 +2005,8 @@ class Program:
             self.kok.after_cancel(self.oynatma)
             self.oynatma = None
         # Çok hızlı/0 süreli kareler tarayıcılardaki gibi 100 ms sayılır
-        self.kareler = [(ImageTk.PhotoImage(k), int(s) if s > 10 else 100) for k, s in kareler]
+        self.kareler = [(k, int(s) if s > 10 else 100) for k, s in kareler]
+        self.fotolar, self.boyut = {}, boyut
         self.oynat(0)
         if not self.kaydediyor:
             self.dugme.configure(state="normal")
@@ -1549,7 +2014,19 @@ class Program:
                        en=boyut[0], boy=boyut[1], kare=len(kareler))
 
     def oynat(self, sira):
-        foto, sure = self.kareler[sira]
+        self.sira = sira
+        kare, sure = self.kareler[sira]
+        # Alanın boyutu değiştiyse, yeniden çevrilene kadar eldeki resim ölçeklenip gösterilir
+        en, boy = sigdir(self.boyut, self.alan.winfo_width(), self.alan.winfo_height(), 12)
+        if abs(en - kare.width) > 2 or abs(boy - kare.height) > 2:
+            boyut = en, boy
+        else:
+            boyut = kare.size
+        foto = self.fotolar.get(sira)
+        if not foto or (foto.width(), foto.height()) != boyut:
+            if boyut != kare.size:
+                kare = kare.resize(boyut, Image.BILINEAR)
+            foto = self.fotolar[sira] = ImageTk.PhotoImage(kare)
         self.alan.delete("icerik")
         self.alan.create_image(*self.orta(), image=foto, tags="icerik")
         if len(self.kareler) > 1:
@@ -1596,7 +2073,7 @@ class Program:
                 self.sonuc(*self.kuyruk.get_nowait())
         except queue.Empty:
             pass
-        self.kok.after(40, self.kuyrugu_oku)
+        self.kok.after(15, self.kuyrugu_oku)
 
     def sonuc(self, tur, no, veri, boyut):
         if tur in ("kaydedildi", "kayit_hatasi"):
@@ -1609,6 +2086,7 @@ class Program:
                 self.kok.after_idle(lambda: messagebox.showerror(metin("kaydedilemedi"), veri,
                                                                 parent=self.kok))
         elif no == self.is_no:
+            self.gosterilen_is = no
             if tur == "onizleme":
                 self.goster(veri, boyut)
             else:
@@ -1616,6 +2094,7 @@ class Program:
 
 
 def main():
+    sys.setswitchinterval(0.001)   # geçiş animasyonu, pencere hazırlanırken sıra beklemesin
     try:
         ctypes.windll.shcore.SetProcessDpiAwareness(1)  # yazılar bulanık olmasın
     except (AttributeError, OSError):
