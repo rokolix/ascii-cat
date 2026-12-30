@@ -1,23 +1,82 @@
-# ASCII Çevirici
+# ASCII-Cat
+
+[English](#english) | [Türkçe](#türkçe)
+
+## English
+
+A small Windows program that turns images and animated GIFs into colored ASCII art.
+
+### Download
+
+Download **[ASCII-Cat.exe](../../releases/latest/download/ASCII-Cat.exe)** and double-click it. No installation needed. Requires 64-bit Windows 10 or 11.
+
+The program is not signed, so Windows may show a "Windows protected your PC" warning. Click "More info" → "Run anyway" to open it.
+
+### How to use
+
+1. Drag and drop an image onto the window, or click the image area to choose one.
+2. Set the number of characters with **Detail**. You can also type the number into the box.
+3. Click the **MORE SETTINGS** strip on the left for brightness, contrast, edge detection and more.
+4. Click **Save**. GIFs are saved as animated GIFs, other images as PNG.
+
+Opens PNG, JPG, GIF, BMP, WEBP and TIFF.
+
+### Theme and language
+
+**Right-click the cat** in the top left corner of the window to open the menu:
+
+- **Theme:** Original, Blue, White, Dark
+- **Language:** English, Türkçe
+
+The program remembers your choices the next time you open it. Left-click the cat and see what happens.
+
+### Running from source
+
+Requires Windows and Python 3.
+
+```
+pip install pillow tkinterdnd2
+python ascii_program.py
+```
+
+To build the exe:
+
+```
+pip install pyinstaller
+pyinstaller --onefile --windowed --name "ASCII-Cat" --icon ikon.ico --collect-all tkinterdnd2 ascii_program.py
+```
+
+---
+
+## Türkçe
 
 Resimleri ve hareketli GIF'leri renkli ASCII sanatına çeviren küçük bir Windows programı.
 
-## İndir
+### İndir
 
-**[ASCII-Cevirici.exe](../../releases/latest/download/ASCII-Cevirici.exe)** dosyasını indirip çift tıkla. Kurulum gerekmez. 64-bit Windows 10 veya 11 ister.
+**[ASCII-Cat.exe](../../releases/latest/download/ASCII-Cat.exe)** dosyasını indirip çift tıkla. Kurulum gerekmez. 64-bit Windows 10 veya 11 ister.
 
 Program imzasız olduğu için Windows "Bilgisayarınızı korudu" uyarısı gösterebilir. "Ek bilgi" → "Yine de çalıştır" ile açılır.
 
-## Kullanım
+### Kullanım
 
 1. Resmi pencereye sürükleyip bırak ya da resim alanına tıklayıp seç.
 2. **Detay** ile harf sayısını ayarla. Sayıyı kutuya elle de yazabilirsin.
-3. Parlaklık, kontrast, kenar algılama gibi ek ayarlar için soldaki **MORE SETTINGS** şeridine tıkla.
+3. Parlaklık, kontrast, kenar algılama gibi ayarlar için soldaki **EK AYARLAR** şeridine tıkla.
 4. **Kaydet**'e bas. GIF'ler hareketli GIF, diğer resimler PNG olarak kaydedilir.
 
 PNG, JPG, GIF, BMP, WEBP ve TIFF açar.
 
-## Kaynak koddan çalıştırma
+### Tema ve dil
+
+Program İngilizce açılır. Menüyü açmak için pencerenin sol üstündeki **kediye sağ tıkla**:
+
+- **Tema:** Orijinal, Blue, White, Dark
+- **Dil:** English, Türkçe
+
+Program seçimlerini bir sonraki açılışta hatırlar. Kediye sol tıklarsan ne olacağını kendin gör.
+
+### Kaynak koddan çalıştırma
 
 Windows ve Python 3 gerekir.
 
@@ -30,5 +89,5 @@ Exe oluşturmak için:
 
 ```
 pip install pyinstaller
-pyinstaller --onefile --windowed --name "ASCII-Cevirici" --collect-all tkinterdnd2 ascii_program.py
+pyinstaller --onefile --windowed --name "ASCII-Cat" --icon ikon.ico --collect-all tkinterdnd2 ascii_program.py
 ```
