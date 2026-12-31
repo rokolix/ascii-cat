@@ -1,9 +1,11 @@
 # ASCII-Cat - resimleri ASCII'ye çeviren pencereli program
 # Resmi pencereye sürükle ya da alana tıklayıp seç, sonra kaydet.
 import ctypes
+import datetime
 import glob
 import hashlib
 import json
+import math
 import os
 import queue
 import random
@@ -21,7 +23,7 @@ from PIL import (Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter, ImageF
                  ImageSequence, ImageTk)
 from tkinterdnd2 import COPY, DND_FILES, TkinterDnD
 
-SURUM = "1.3"        # yeni sürüm çıkarken GitHub'daki etiketle (v1.3) aynı olmalı
+SURUM = "1.4"        # yeni sürüm çıkarken GitHub'daki etiketle (v1.4) aynı olmalı
 SURUM_ADRESI = "https://api.github.com/repos/rokolix/ascii-cat/releases/latest"
 INDIRME_ADRESI = "https://github.com/rokolix/ascii-cat/releases/download/"
 EXE_ADI = "ASCII-Cat.exe"
@@ -389,7 +391,52 @@ def kaydet(yol, hedef, ayar):
 
 # ---------- pencere ----------
 
-def kedi_ciz(n, zeminli=False, sade=False):
+def yilbasi_mi(gun=None):
+    """Şapka ve kar 15 Aralık - 15 Ocak arasında görünür."""
+    gun = gun or datetime.date.today()
+    return (gun.month, gun.day) >= (12, 15) or (gun.month, gun.day) <= (1, 15)
+
+
+def egri(*noktalar):
+    """Verilen kontrol noktalarından geçen Bezier eğrisinin noktaları."""
+    sonuc = []
+    for i in range(25):
+        t, kalan = i / 24, noktalar
+        while len(kalan) > 1:
+            kalan = [((1 - t) * a[0] + t * b[0], (1 - t) * a[1] + t * b[1])
+                     for a, b in zip(kalan, kalan[1:])]
+        sonuc.append(kalan[0])
+    return sonuc
+
+
+def sapka_ciz(boyut, ust):
+    """Kedinin başına göre çizilmiş, ucu yana sarkan yılbaşı şapkası. ust: yukarıdaki pay."""
+    resim = Image.new("RGBA", boyut)
+    c = ImageDraw.Draw(resim)
+
+    def boya(noktalar, renk):
+        c.polygon([(x, y + ust) for x, y in noktalar], fill=renk)
+
+    dis = egri((318, 300), (330, 60), (470, -60), (600, -40)) + egri(
+        (600, -40), (760, -30), (850, 60), (872, 190))
+    kivrim = egri((872, 190), (790, 95), (720, 70), (668, 96))
+    boya(dis + kivrim + egri((668, 96), (712, 180), (716, 240), (712, 300)), "#e5283f")
+    boya(egri((668, 96), (640, 30), (600, 0), (560, -10))
+         + egri((560, -10), (720, -20), (830, 80), (872, 190)) + kivrim, "#a8162e")
+    parlak = egri(*[(x + (532 - x) * .13, y + (200 - y) * .13) for x, y in dis[5:15]])
+    for i, (x, y) in enumerate(parlak):
+        r = 9 * math.sin(math.pi * (i + 1) / 26)
+        c.ellipse((x - r, y - r + ust, x + r, y + r + ust), fill="#ff5b68")
+    c.rounded_rectangle((300, 255 + ust, 730, 355 + ust), 50, fill="#dfe6f3")
+    for i in range(8):   # kabarık beyaz kenar
+        x, r = 335 + 360 * i / 7, 54 + 4 * (i % 3)
+        c.ellipse((x - r, 299 - r + ust, x + r, 299 + r + ust), fill="white")
+    c.ellipse((814, 161 + ust, 938, 285 + ust), fill="#cfd8ea")
+    c.ellipse((814, 149 + ust, 938, 271 + ust), fill="white")
+    return resim.rotate(-7, Image.BICUBIC, center=(512, 300 + ust))
+
+
+def kedi_ciz(n, zeminli=False, sade=False, sapkali=False):
     """Logo: yarısı düz, yarısı # harflerinden oluşan kedi. sade: küçük boyutlar için."""
     b = 1024
     kafa = Image.new("L", (b, b))
@@ -422,6 +469,13 @@ def kedi_ciz(n, zeminli=False, sade=False):
         c.ellipse((x - 52 - buyume, 500 - buyume, x + 52 + buyume, 640 + buyume), fill="#14151d")
         c.ellipse((x - 24 - buyume, 522 - buyume, x + 24 + buyume, 618 + buyume), fill="white")
     c.polygon([(462, 690), (562, 690), (512, 750)], fill="#14151d")
+    if sapkali:
+        genis = Image.new("RGBA", (b, b + 100))
+        genis.paste(resim, (0, 100))
+        genis = Image.alpha_composite(genis, sapka_ciz(genis.size, 100))
+        genis = genis.crop((170, 0, 960, 990))
+        genis.thumbnail((n, n), Image.LANCZOS)
+        return genis
     if not zeminli:
         resim = resim.crop((170, 150, 854, 890))
         resim.thumbnail((n, n), Image.LANCZOS)
@@ -845,6 +899,184 @@ class Kalp:
         self.kok.after(12, self.adim)
 
 
+class Kar:
+    """Yılbaşında başlık çubuğuna yağan ve pencerenin üst kenarından sarkan kar.
+
+    Tanelerin yeri yalnızca saate bağlıdır. Böylece hem Tk parçaları hem de geçiş animasyonları
+    aynı karı çizer ve aralarında geçerken kar atlamaz. Yerler ana pencerenin soluna göredir;
+    panel onun solunda (eksi tarafta) durur.
+    """
+
+    KATMAN = 7   # taneler, her biri kendi hızında inen bu kadar katmana dağıtılır
+
+    def __init__(self, pencere):
+        self.p, px = pencere, pencere.px
+        self.sol, self.boy = pencere.panel_en, px(36)
+        self.en = self.sol + USER32.GetSystemMetrics(78)   # bütün ekranların toplam genişliği
+        self.gorunumler, self.dcler, self.tane_en = [], [], 0
+        rasgele, kat, boy = random.Random(9), 4, self.boy
+        resimler = [Image.new("L", (self.en * kat, boy * kat)) for _ in range(self.KATMAN)]
+        for x in range(0, self.en, px(13)):
+            c = ImageDraw.Draw(resimler[rasgele.randrange(self.KATMAN)])
+            r = rasgele.choice((0.8, 1.1, 1.5, 2.0))
+            x, y = (x + rasgele.uniform(0, px(13))) * kat, rasgele.uniform(0, boy) * kat
+            for tur in (-boy * kat, 0, boy * kat):   # alttan taşan kısım üstten devam etsin
+                k = r * self.p.olcek * kat
+                c.ellipse((x - k, y + tur - k, x + k, y + tur + k), fill=int(140 + 45 * r))
+        # (resim, saniyede kaç boy indiği, sallanma fazı)
+        self.katmanlar = [(resim.resize((self.en, boy), Image.BOX), (9 + 2 * i) / 36, 2.4 * i)
+                          for i, resim in enumerate(resimler)]
+        solma = Image.new("L", (1, boy))   # yere yaklaşan tane solar
+        solma.putdata([min(int(255 * 3 * (1 - (y + 1) / boy)), 255) for y in range(boy)])
+        self.solma = solma.resize((self.en, boy))
+        self.renklendir()
+
+    def renklendir(self):
+        """Resimleri temaya göre hazırlar; beyaz temada kar mavimsi gölgeyle seçilir."""
+        beyaz = sum(int(ZEMIN[i:i + 2], 16) for i in (1, 3, 5)) > 600
+        self.renk, golge = ("#9db4dc", "#a9bbdc") if beyaz else ("#ffffff", "#c9d6ee")
+        self.ortu_resmi = self.ortu_ciz(golge)
+        self.dcleri_sil()
+        self.ciz()
+
+    def ortu_ciz(self, golge):
+        """Üst kenarda birikmiş, yer yer aşağı sarkan kar."""
+        px, kat, rasgele = self.p.px, 4, random.Random(12)
+        en, birim = self.en * kat, kat * self.p.olcek
+        dalgalar = [(rasgele.uniform(.5, 1), 6.283 / (birim * rasgele.uniform(55, 420)),
+                     rasgele.uniform(0, 6.3)) for _ in range(6)]
+        toplam = sum(g for g, _, _ in dalgalar)
+        kenar = [birim * (4.4 + 3.2 * sum(g * math.sin(x * f + p) for g, f, p in dalgalar) / toplam)
+                 for x in range(0, en + 1, 2)]
+        for _ in range(self.en // px(50)):   # damla gibi sarkan yerler
+            orta, w = rasgele.randrange(len(kenar)), rasgele.uniform(1.1, 1.7) * birim
+            uzunluk = rasgele.uniform(3, 6) * birim
+            for i in range(max(int(orta - 2.2 * w), 0), min(int(orta + 2.2 * w), len(kenar))):
+                kenar[i] += uzunluk * math.exp(-1.4 * ((i - orta) / w) ** 2)
+        kenar = [(2 * i, min(max(y, 1.5 * birim), 10.5 * birim)) for i, y in enumerate(kenar)]
+        resim = Image.new("RGBA", (en, px(13) * kat), golge + "00")
+        c = ImageDraw.Draw(resim)
+        c.polygon([(0, 0)] + [(x, y + 1.2 * birim) for x, y in kenar] + [(en, 0)], fill=golge)
+        c.polygon([(0, 0)] + kenar + [(en, 0)], fill="white")
+        return resim.resize((self.en, px(13)), Image.BOX)
+
+    def taneler(self, bas, en):
+        """bas'tan başlayan en genişliğindeki yerde tanelerin şu anki görüntüsü (maske)."""
+        t, sonuc = time.perf_counter(), Image.new("L", (en, self.boy))
+        for resim, hiz, faz in self.katmanlar:
+            x = self.sol + bas - round(2.5 * self.p.olcek * math.sin(0.9 * t + faz))
+            parca = resim.crop((x, 0, x + en, self.boy))
+            parca = ImageChops.offset(parca, 0, int(hiz * t * self.boy) % self.boy)
+            sonuc = ImageChops.lighter(sonuc, parca)
+        return ImageChops.multiply(sonuc, self.solma.crop((0, 0, en, self.boy)))
+
+    # --- Tk parçalarında ---
+
+    def gorunum_ekle(self, tuval, panelde=None):
+        """panelde: tuval panel penceresindeyse oradaki x'i"""
+        self.gorunumler.append([tuval, panelde, None])
+
+    def ciz(self):
+        for gorunum in self.gorunumler:
+            tuval, panelde, foto = gorunum
+            en = tuval.winfo_width()
+            if en < 2 or panelde is not None and not self.p.panel_su_an:
+                continue
+            if panelde is None:
+                bas = 0 if tuval is self.p.baslik else tuval.winfo_x()
+            else:
+                bas = panelde - (0 if self.p.buyuk else self.sol)
+            # Tk saydam resimleri yavaş çizer; hepsini tek bir düz resimde birleştir
+            resim = Image.new("RGB", (en, self.boy), tuval["bg"])
+            resim.paste(self.renk, (0, 0), self.taneler(bas, en))
+            ortu = self.ortu_resmi.crop((bas + self.sol, 0, bas + self.sol + en,
+                                         self.ortu_resmi.height))
+            resim.paste(ortu, (0, 0), ortu)
+            if foto and foto.width() == en:
+                foto.paste(resim)
+            else:
+                gorunum[2] = foto = ImageTk.PhotoImage(resim)
+                tuval.delete("kar")
+                tuval.create_image(0, 0, image=foto, anchor="nw", tags="kar")
+                tuval.tag_lower("kar")
+
+    def yagdir(self):
+        bas = time.perf_counter()
+        if not self.p.animasyon and not USER32.IsIconic(self.p.tanitici()):
+            self.ciz()
+        gecen = int(1000 * (time.perf_counter() - bas))
+        self.p.kok.after(max(33 - gecen, 10), self.yagdir)
+
+    # --- geçiş animasyonlarında ---
+
+    def dcleri_sil(self):
+        for dc, resim, eski in self.dcler:
+            GDI32.SelectObject(dc, eski)
+            GDI32.DeleteObject(resim)
+            GDI32.DeleteDC(dc)
+        self.dcler = []
+
+    def hazirla(self, en):
+        """Resimleri, saydamlıklarıyla birlikte Windows'un çizebileceği hale getirir.
+
+        en: animasyondaki en geniş pencere
+        """
+        if self.dcler and self.tane_en == en:
+            return
+        self.dcleri_sil()
+        self.tane_en, self.tazelendi = en, 0
+        taneler = Image.new("RGBA", (en + self.sol, self.boy))   # içi her karede yeniden dolar
+        for resim in (taneler, self.ortu_resmi, self.p.kedi_resmi):
+            baslik = (ctypes.c_uint32 * 10)(40, resim.width, 2 ** 32 - resim.height,
+                                            1 | 32 << 16)
+            bellek, dc = ctypes.c_void_p(), GDI32.CreateCompatibleDC(None)
+            bitmap = GDI32.CreateDIBSection(dc, baslik, 0, ctypes.byref(bellek), None, 0)
+            veri = resim.convert("RGBa").tobytes("raw", "BGRa")
+            ctypes.memmove(bellek, veri, len(veri))
+            self.dcler.append((dc, bitmap, GDI32.SelectObject(dc, bitmap)))
+            if resim is taneler:
+                self.tane_bellek = bellek
+
+    def bindir(self, hedef, sira, x, y, kx, ky, en, boy):
+        HIZLI_MSIMG32.AlphaBlend(hedef, x, y, en, boy, self.dcler[sira][0], kx, ky, en, boy,
+                                 255 << 16 | 1 << 24)
+
+    def ortuyu_koy(self, hedef, en, ana_x):
+        """ana_x: ana pencerenin sol kenarının görüntüdeki yeri"""
+        self.bindir(hedef, 1, 0, 0, self.sol - ana_x, 0, en, self.ortu_resmi.height)
+
+    def taneleri_tazele(self):
+        """Tanelerin görüntüsünü, gerçek pencerede olduğu gibi saniyede en çok 30 kez yeniler."""
+        simdi = time.perf_counter()
+        if simdi - self.tazelendi < 0.03:
+            return
+        self.tazelendi = simdi
+        maske = self.taneler(-self.sol, self.tane_en + self.sol)
+        bantlar = [maske if self.renk[i:i + 2] == "ff" else
+                   maske.point([v * int(self.renk[i:i + 2], 16) // 255 for v in range(256)])
+                   for i in (5, 3, 1)]
+        veri = Image.merge("RGBA", (*bantlar, maske)).tobytes()
+        GDI32.GdiFlush()
+        ctypes.memmove(self.tane_bellek, veri, len(veri))
+
+    def basligi_ciz(self, hedef, en, ana_x, yazi_x, kaynak, k_en, k_yazi_x, yazi_en):
+        """En piksel genişliğindeki başlık çubuğunu, yazı ve düğmeleri kaynaktan alarak çizer."""
+        gecis, px = Gecis, self.p.px
+        gecis.boya(hedef, 0, 0, en, self.boy, ZEMIN)
+        # Kaynaktaki yazı ve simgeler, karın sarkabildiği yerin altından alınır
+        ust, bas = px(11), px(44)
+        gecis.kopyala(hedef, yazi_x + bas, ust, yazi_en - bas, px(16), kaynak, k_yazi_x + bas,
+                      ust)
+        for i in (1, 2, 3):
+            x, kx = en - i * px(46), k_en - i * px(46)
+            gecis.cek_uzat(hedef, x, 0, px(46), self.boy, kaynak, kx + 2, self.boy - 1, 1, 1)
+            gecis.kopyala(hedef, x, px(12), px(46), px(13), kaynak, kx, px(12))
+        self.bindir(hedef, 0, 0, 0, self.sol - ana_x, 0, en, self.boy)
+        self.ortuyu_koy(hedef, en, ana_x)
+        kedi = self.p.kedi_resmi
+        self.bindir(hedef, 2, yazi_x + px(13), px(35) - kedi.height, 0, 0, *kedi.size)
+
+
 class Pencere:
     """Windows'un beyaz başlığı yerine kendi başlığını çizen pencere.
 
@@ -879,11 +1111,21 @@ class Pencere:
         self.en_az = (self.px(430), min(self.px(690), boy))
         self.ana = [sol + (sag - sol - en) // 2, ust + (alt - ust - boy) // 2, en, boy]
 
-        self.baslik = tk.Frame(kok, bg=ZEMIN)
-        yazi = tk.Label(self.baslik, text=baslik, bg=ZEMIN, fg=YAZI, font=("Segoe UI", 10))
+        yilbasi = yilbasi_mi()
+        self.baslik = tk.Canvas(kok, bg=ZEMIN, highlightthickness=0)
+        self.kedi_resmi = kedi_ciz(self.px(31 if yilbasi else 27), sade=True, sapkali=yilbasi)
+        self.kedi_foto = ImageTk.PhotoImage(self.kedi_resmi)
+        yazi_en = tkfont.Font(font=("Segoe UI", 10)).measure(baslik) + 2
+        # Karın arkalarından yağabilmesi için kedi ve yazı da tuval
+        self.kedi, yazi = (tk.Canvas(self.baslik, width=en_, height=self.px(36), bg=ZEMIN,
+                                     highlightthickness=0)
+                           for en_ in (self.kedi_resmi.width, yazi_en))
+        self.kedi.configure(cursor="hand2")
+        self.kedi.create_image(0, self.px(35 if yilbasi else 32), image=self.kedi_foto,
+                               anchor="sw", tags="kedi")
+        yazi.create_text(1, self.px(18), text=baslik, fill=YAZI, font=("Segoe UI", 10),
+                         anchor="w", tags="yazi")
         self.baslik_yazisi = yazi
-        self.kedi_foto = ImageTk.PhotoImage(kedi_ciz(self.px(27), sade=True))
-        self.kedi = tk.Label(self.baslik, image=self.kedi_foto, bg=ZEMIN, bd=0, cursor="hand2")
         self.kedi.bind("<Button-1>", lambda _: Kalp(
             self, self.kedi.winfo_rootx() + self.kedi.winfo_width() // 2,
             self.kedi.winfo_rooty()))
@@ -913,11 +1155,15 @@ class Pencere:
         self.panel_pencere.overrideredirect(True)
         govde = tk.Frame(self.panel_pencere, bg=ZEMIN)
         govde.place(x=0, y=0, width=self.panel_en, relheight=1)
-        tepe = tk.Frame(govde, bg=ZEMIN, height=self.px(36))
+        tepe = tk.Canvas(govde, bg=ZEMIN, height=self.px(36), width=1, highlightthickness=0)
         tepe.pack(fill="x")
-        tepe.bind("<Button-1>", self.tut)
-        tepe.bind("<B1-Motion>", self.surukle)
-        tepe.bind("<ButtonRelease-1>", self.birak)
+        # Tam ekranda panelin sağında kalan parça
+        yan = tk.Canvas(self.panel_pencere, bg=ZEMIN, highlightthickness=0)
+        yan.place(x=self.panel_en, y=0, width=self.px(34), height=self.px(36))
+        for parca in (tepe, yan):
+            parca.bind("<Button-1>", self.tut)
+            parca.bind("<B1-Motion>", self.surukle)
+            parca.bind("<ButtonRelease-1>", self.birak)
         self.panel = tk.Frame(govde, bg=ZEMIN)
         self.panel.pack(fill="both", expand=True)
         # İkinci şerit yalnızca tam ekranda, panelin sağ kenarında görünür
@@ -932,6 +1178,15 @@ class Pencere:
 
         self.tutamak_ekle(kok, ("sol", "sag", "alt", "sol alt", "sag alt"))
         self.tutamak_ekle(self.panel_pencere, ("sol", "alt", "sol alt"))
+
+        self.kar = None
+        if yilbasi:
+            self.kar = Kar(self)
+            for tuval in (self.baslik, self.kedi, yazi, *self.dugmeler.values()):
+                self.kar.gorunum_ekle(tuval)
+            self.kar.gorunum_ekle(tepe, panelde=0)
+            self.kar.gorunum_ekle(yan, panelde=self.panel_en)
+            kok.after(33, self.kar.yagdir)
 
         kok.geometry("+-9000+-9000")  # hazırlanırken görünmesin
         self.panel_pencere.geometry("+-9000+-9000")
@@ -1093,20 +1348,21 @@ class Pencere:
             self.bolge(panel, 0, 0, tam - tasma, boy + 1)
 
     def simgeleri_ciz(self):
+        self.baslik_yazisi.itemconfigure("yazi", fill=YAZI)
         x, y, r = self.px(23), self.px(18), self.px(5)
         for ad, tus in self.dugmeler.items():
-            tus.delete("all")
+            tus.delete("simge")
             if ad == "kapat":
-                tus.create_line(x - r, y - r, x + r + 1, y + r + 1, fill=YAZI)
-                tus.create_line(x - r, y + r, x + r + 1, y - r - 1, fill=YAZI)
+                tus.create_line(x - r, y - r, x + r + 1, y + r + 1, fill=YAZI, tags="simge")
+                tus.create_line(x - r, y + r, x + r + 1, y - r - 1, fill=YAZI, tags="simge")
             elif ad == "indir":
-                tus.create_line(x - r, y, x + r + 1, y, fill=YAZI)
+                tus.create_line(x - r, y, x + r + 1, y, fill=YAZI, tags="simge")
             elif self.buyuk:
                 tus.create_line(x - r + 2, y - r + 2, x - r + 2, y - r, x + r, y - r, x + r,
-                                y + r - 2, x + r - 2, y + r - 2, fill=YAZI)
-                tus.create_rectangle(x - r, y - r + 2, x + r - 2, y + r, outline=YAZI)
+                                y + r - 2, x + r - 2, y + r - 2, fill=YAZI, tags="simge")
+                tus.create_rectangle(x - r, y - r + 2, x + r - 2, y + r, outline=YAZI, tags="simge")
             else:
-                tus.create_rectangle(x - r, y - r, x + r, y + r, outline=YAZI)
+                tus.create_rectangle(x - r, y - r, x + r, y + r, outline=YAZI, tags="simge")
 
     def seridi_ciz(self, uzerinde=False):
         yon = -1 if self.panel_acik else 1  # kapalıyken sola bakan ok
@@ -1346,6 +1602,8 @@ class Pencere:
 
     def boyamayi_bitir(self):
         """Ekran görüntüsünden önce her şeyi boyatır. Program kapandıysa False döner."""
+        if self.kar:
+            self.kar.ciz()   # yeni genişliğe göre
         for pencere in (self.kok, self.panel_pencere):
             USER32.RedrawWindow(self.tanitici(pencere), None, None, 0x1 | 0x80 | 0x100)
         self.kok.update()
@@ -1429,11 +1687,13 @@ class Gecis:
 
     # HIZLI ile çağrılanlar Python kilidini bırakmaz. Çok kısa sürerler; her seferinde kilidi
     # geri almayı beklemek, pencere aynı anda hazırlanırken animasyonu yavaşlatırdı.
-    def kopyala(self, hedef, x, y, en, boy, kaynak, kx, ky):
+    @staticmethod
+    def kopyala(hedef, x, y, en, boy, kaynak, kx, ky):
         if en > 0 and boy > 0:
             HIZLI_GDI32.BitBlt(hedef, x, y, en, boy, kaynak, kx, ky, 0xCC0020)
 
-    def cek_uzat(self, hedef, x, y, en, boy, kaynak, kx, ky, k_en, k_boy):
+    @staticmethod
+    def cek_uzat(hedef, x, y, en, boy, kaynak, kx, ky, k_en, k_boy):
         if en > 0 and boy > 0:
             HIZLI_GDI32.StretchBlt(hedef, x, y, en, boy, kaynak, kx, ky, k_en, k_boy, 0xCC0020)
 
@@ -1460,7 +1720,8 @@ class Gecis:
         self.kopyala(hedef, x + min(max(round(tutamak + k1 - k0), 0), en - 2 * r - 3), y,
                      min(2 * r + 3, ilk_en - tutamak), boy, kaynak, cx + tutamak, cy)
 
-    def boya(self, dc, x, y, x2, y2, renk):
+    @staticmethod
+    def boya(dc, x, y, x2, y2, renk):
         firca = HIZLI_GDI32.CreateSolidBrush(int(renk[5:7] + renk[3:5] + renk[1:3], 16))
         HIZLI_USER32.FillRect(dc, ctypes.byref(wintypes.RECT(x, y, x2, y2)), firca)
         HIZLI_GDI32.DeleteObject(firca)
@@ -1528,6 +1789,9 @@ class BoyutGecisi(Gecis):
             self.izle = self.hedef[0] - fare[0], self.hedef[1] - fare[1]
         self.kare = self.tuval(max(self.ilk[2], self.hedef[2]), max(self.ilk[3], self.hedef[3]))
         GDI32.SetStretchBltMode(self.kare, 3)
+        if self.p.kar:
+            self.p.kar.hazirla(max(self.ilk[2], self.hedef[2]))
+            self.p.kar.taneleri_tazele()
         self.is_parcasi = threading.Thread(target=self.oynat, daemon=True)
         self.is_parcasi.start()
         self.gosterildi.wait(0.5)
@@ -1537,6 +1801,8 @@ class BoyutGecisi(Gecis):
         yeni = self.yakala()
         if self.ilk_buyuk:
             self.koseleri_doldur(yeni, self.hedef)
+            if self.p.kar:
+                self.p.kar.ortuyu_koy(yeni, self.hedef[2], self.panel)
         self.yeni = yeni, time.perf_counter()
 
     def dur(self):
@@ -1598,7 +1864,12 @@ class BoyutGecisi(Gecis):
 
     def kare_ciz(self, oran, gecme=0):
         x, y, en, boy = (round(a + (b - a) * oran) for a, b in zip(self.ilk, self.hedef))
-        if self.son_cizilen != (en, boy, gecme):
+        if self.p.kar and not gecme and self.son_cizilen == (en, boy, 0):
+            # Yalnızca kar kımıldıyor. Pencere büyüyüp küçülürken taneler yeniden hesaplanmaz,
+            # o sırada asıl pencere de hazırlandığı için animasyonu yavaşlatırdı.
+            self.p.kar.taneleri_tazele()
+            self.karli_baslik(en, oran)
+        elif self.son_cizilen != (en, boy, gecme):
             self.son_cizilen = en, boy, gecme
             if gecme < 1:
                 self.yerlestir(en, boy, oran)
@@ -1615,6 +1886,12 @@ class BoyutGecisi(Gecis):
         if self.ilk_buyuk:
             self.kose(yuvarlaklik, en, boy)
 
+    def karli_baslik(self, en, oran):
+        self.p.kar.basligi_ciz(
+            self.kare, en, round(self.panel * (oran if self.ilk_buyuk else 1 - oran)),
+            round(self.ilk_baslik + (self.son_baslik - self.ilk_baslik) * oran), self.eski,
+            self.ilk[2], self.ilk_baslik, self.yer["baslik_en"])
+
     def yerlestir(self, en, boy, oran):
         """Eski görüntünün parçalarını en x boy boyutundaki pencerede olacakları yere koyar."""
         px, p, yer, kare, eski = self.p.px, self.panel, self.yer, self.kare, self.eski
@@ -1624,9 +1901,13 @@ class BoyutGecisi(Gecis):
         self.boya(kare, 0, 0, en, boy, ZEMIN)
 
         # Başlık: kedi ve ad solda, düğmeler sağda
-        self.kopyala(kare, round(self.ilk_baslik + (self.son_baslik - self.ilk_baslik) * oran), 0,
-                     yer["baslik_en"], baslik, eski, self.ilk_baslik, 0)
-        self.kopyala(kare, en - 3 * px(46), 0, 3 * px(46), baslik, eski, ilk_en - 3 * px(46), 0)
+        if self.p.kar:
+            self.karli_baslik(en, oran)
+        else:
+            baslik_x = round(self.ilk_baslik + (self.son_baslik - self.ilk_baslik) * oran)
+            self.kopyala(kare, baslik_x, 0, yer["baslik_en"], baslik, eski, self.ilk_baslik, 0)
+            self.kopyala(kare, en - 3 * px(46), 0, 3 * px(46), baslik, eski,
+                         ilk_en - 3 * px(46), 0)
 
         # Panel: satırların arası açılıp kapanır
         if p:
@@ -1697,6 +1978,8 @@ class TamEkranGecisi(Gecis):
         _, _, self.en, self.boy = self.sinir
         self.goruntu, self.yer = {}, {}
         self.kare = self.tuval(self.en, self.boy)
+        if pencere.kar:
+            pencere.kar.hazirla(self.en)
 
     def cek(self, acik):
         """Pencerenin şu anki halini saklar."""
@@ -1747,8 +2030,13 @@ class TamEkranGecisi(Gecis):
 
         # Başlıktaki kedi ve yazı
         bx, b_en = round(p * (tam + serit) / tam), px(160)
-        self.boya(self.kare, 0, 0, bx + b_en, baslik, ZEMIN)
-        self.kopyala(self.kare, bx, 0, b_en, baslik, kapali, 0, 0)
+        if self.p.kar:
+            self.p.kar.taneleri_tazele()
+            self.p.kar.basligi_ciz(self.kare, self.en, 0, bx, kapali, self.en, 0,
+                                   yer["baslik_en"])
+        else:
+            self.boya(self.kare, 0, 0, bx + b_en, baslik, ZEMIN)
+            self.kopyala(self.kare, bx, 0, b_en, baslik, kapali, 0, 0)
 
     def oynat(self, aciliyor, bitince):
         def ciz(oran):
@@ -1770,6 +2058,7 @@ USER32.SetWindowRgn.argtypes = [wintypes.HWND, wintypes.HRGN, wintypes.BOOL]
 GDI32 = ctypes.WinDLL("gdi32")
 MSIMG32 = ctypes.WinDLL("msimg32")
 HIZLI_USER32, HIZLI_GDI32 = ctypes.PyDLL("user32"), ctypes.PyDLL("gdi32")
+HIZLI_MSIMG32 = ctypes.PyDLL("msimg32")
 H, SAYI = wintypes.HANDLE, ctypes.c_int
 for kitap, ad, sonuc, *girdiler in (
         (USER32, "GetDC", H, H), (USER32, "ReleaseDC", SAYI, H, H),
@@ -1784,12 +2073,15 @@ for kitap, ad, sonuc, *girdiler in (
         (GDI32, "SelectObject", H, H, H), (GDI32, "DeleteObject", SAYI, H),
         (GDI32, "DeleteDC", SAYI, H), (GDI32, "CreateSolidBrush", H, wintypes.DWORD),
         (GDI32, "BitBlt", SAYI, H, SAYI, SAYI, SAYI, SAYI, H, SAYI, SAYI, wintypes.DWORD),
+        (GDI32, "CreateDIBSection", H, H, ctypes.c_void_p, wintypes.UINT, ctypes.c_void_p, H,
+         wintypes.DWORD),
         (GDI32, "SetStretchBltMode", SAYI, H, SAYI),
         (MSIMG32, "AlphaBlend", SAYI, H, SAYI, SAYI, SAYI, SAYI, H, SAYI, SAYI, SAYI, SAYI,
          wintypes.DWORD),
         (GDI32, "StretchBlt", SAYI, H, SAYI, SAYI, SAYI, SAYI, H, SAYI, SAYI, SAYI, SAYI,
          wintypes.DWORD)):
-    for k in (kitap, {USER32: HIZLI_USER32, GDI32: HIZLI_GDI32}.get(kitap, kitap)):
+    for k in (kitap, {USER32: HIZLI_USER32, GDI32: HIZLI_GDI32,
+                      MSIMG32: HIZLI_MSIMG32}[kitap]):
         islev = getattr(k, ad)
         islev.restype, islev.argtypes = sonuc, girdiler
 GDI32.CreateRoundRectRgn.restype = wintypes.HRGN
@@ -1926,6 +2218,8 @@ class Program:
             ciz()
         self.pencere.simgeleri_ciz()
         self.pencere.seridi_ciz()
+        if self.pencere.kar:
+            self.pencere.kar.renklendir()
         self.boyut_degisti()
         if hatirla:
             self.ayarlari_yaz()
