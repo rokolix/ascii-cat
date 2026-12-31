@@ -1,14 +1,18 @@
 # ASCII-Cat - resimleri ASCII'ye çeviren pencereli program
 # Resmi pencereye sürükle ya da alana tıklayıp seç, sonra kaydet.
 import ctypes
+import glob
+import hashlib
 import json
 import os
 import queue
 import random
+import subprocess
 import sys
 import threading
 import time
 import tkinter as tk
+import urllib.request
 from ctypes import wintypes
 from tkinter import filedialog, messagebox
 from tkinter import font as tkfont
@@ -16,6 +20,11 @@ from tkinter import font as tkfont
 from PIL import (Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageOps,
                  ImageSequence, ImageTk)
 from tkinterdnd2 import COPY, DND_FILES, TkinterDnD
+
+SURUM = "1.3"        # yeni sürüm çıkarken GitHub'daki etiketle (v1.3) aynı olmalı
+SURUM_ADRESI = "https://api.github.com/repos/rokolix/ascii-cat/releases/latest"
+INDIRME_ADRESI = "https://github.com/rokolix/ascii-cat/releases/download/"
+EXE_ADI = "ASCII-Cat.exe"
 
 HUCRE = 12           # her harfin kapladığı alan (piksel)
 
@@ -122,12 +131,120 @@ METINLER = {
     "uzerine": ("Overwrite", "Üzerine yaz"),
     "uzerine_uzun": ("{ad} already exists. Overwrite it?",
                      "{ad} zaten var. Üzerine yazılsın mı?"),
+    # güncelleme
+    "yeni_surum": ("New update available", "Yeni güncelleme var"),
+    "surumunuz": ("Your version", "Sizin sürümünüz"),
+    "yeni_surumunuz": ("New version", "Yeni sürüm"),
+    "guncelle_soru": ("Do you want to update?", "Güncellemek istiyor musunuz?"),
+    "evet": ("Yes", "Evet"),
+    "hayir": ("No", "Hayır"),
+    "iptal": ("Cancel", "İptal"),
+    "kapat": ("Close", "Kapat"),
+    "indiriliyor": ("Downloading... {yuzde}%", "İndiriliyor... %{yuzde}"),
+    "guncellenemedi": ("Could not update. Please try again later.",
+                       "Güncellenemedi. Daha sonra tekrar deneyin."),
 }
 DIL = "en"
 
 
 def metin(anahtar, dil=None, **bilgi):
     return METINLER[anahtar][list(DILLER).index(dil or DIL)].format(**bilgi)
+
+
+# ---------- güncelleme ----------
+
+def surum_sayisi(surum):
+    """'v1.10' -> (1, 10); sayıya çevrilemezse boş döner."""
+    try:
+        return tuple(int(parca) for parca in surum.lower().lstrip("v").split("."))
+    except ValueError:
+        return ()
+
+
+def adresi_ac(adres):
+    istek = urllib.request.Request(adres, headers={"User-Agent": "ASCII-Cat"})
+    return urllib.request.urlopen(istek, timeout=8)
+
+
+def guncelleme_ara():
+    """GitHub'da daha yeni sürüm varsa bilgilerini döndürür; yoksa ya da internet yoksa None."""
+    try:
+        with adresi_ac(SURUM_ADRESI) as yanit:
+            yayin = json.load(yanit)
+        surum = yayin["tag_name"].lower().lstrip("v")
+        if surum_sayisi(surum) <= surum_sayisi(SURUM):
+            return None
+        for dosya in yayin["assets"]:
+            tur, _, ozet = (dosya.get("digest") or "").partition(":")
+            adres = dosya["browser_download_url"]
+            if dosya["name"] == EXE_ADI and tur == "sha256" and adres.startswith(INDIRME_ADRESI):
+                return {"surum": surum, "adres": adres, "boyut": dosya["size"], "ozet": ozet}
+    except Exception:   # internet yok, GitHub yanıt vermiyor...: program normal çalışsın
+        pass
+    return None
+
+
+class Indirme(threading.Thread):
+    """Yeni exe'yi programın yanına indirir ve doğrular."""
+
+    def __init__(self, bilgi):
+        super().__init__(daemon=True)
+        self.bilgi, self.oran, self.iptal = bilgi, 0, False
+        self.yol, self.oldu = f"{sys.executable}.{os.getpid()}.yeni", False
+
+    def run(self):
+        ozet, inen = hashlib.sha256(), 0
+        try:
+            with adresi_ac(self.bilgi["adres"]) as kaynak, open(self.yol, "wb") as dosya:
+                while not self.iptal and (parca := kaynak.read(1 << 16)):
+                    dosya.write(parca)
+                    ozet.update(parca)
+                    inen += len(parca)
+                    self.oran = min(inen / self.bilgi["boyut"], 1)
+            self.oldu = (not self.iptal and inen == self.bilgi["boyut"]
+                         and ozet.hexdigest() == self.bilgi["ozet"])
+        except Exception:
+            pass
+        if not self.oldu:
+            sil(self.yol)
+
+
+def sil(yol):
+    try:
+        os.remove(yol)
+    except OSError:
+        return not os.path.exists(yol)
+    return True
+
+
+def yeni_surumu_baslat(yeni, resim=None):
+    """İndirilen exe'yi çalışanın yerine koyup başlatır. Olmazsa eskisini geri getirir."""
+    exe = sys.executable
+    eski = f"{exe}.{os.getpid()}.eski"
+    os.rename(exe, eski)   # çalışan exe silinemez ama adı değiştirilebilir
+    try:
+        os.rename(yeni, exe)
+        try:
+            # Bu olmadan yeni exe, eskisinin geçici klasöründeki dosyaları kullanmaya çalışır
+            ortam = dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1")
+            subprocess.Popen([exe] + ([resim] if resim else []), env=ortam)
+        except OSError:
+            os.rename(exe, yeni)
+            raise
+    except OSError:
+        os.rename(eski, exe)
+        sil(yeni)
+        raise
+
+
+def eski_surumu_temizle():
+    """Önceki güncellemeden kalan exe'yi siler; kapanması birkaç saniye sürebilir."""
+    for _ in range(20):
+        kalan = [yol for uzanti in ("eski", "yeni")
+                 for yol in glob.glob(f"{glob.escape(sys.executable)}.*.{uzanti}")]
+        if all([sil(yol) for yol in kalan]):
+            return
+        time.sleep(1)
 
 
 # ---------- dönüştürme ----------
@@ -491,7 +608,7 @@ class AcilirMenu:
 
     acik = None   # aynı anda tek menü açık olur
 
-    def __init__(self, sahip, pencere, sutunlar, en):
+    def __init__(self, sahip, pencere, sutunlar, en, dipnot=None):
         self.sahip, self.sutunlar, self.px = sahip, sutunlar, pencere.px
         self.satir, self.bosluk, self.sutun_en = self.px(32), self.px(6), en
         self.baslik_boy = self.px(26) if sutunlar[0][0] else 0
@@ -518,6 +635,9 @@ class AcilirMenu:
         for i in range(1, len(sutunlar)):
             self.tuval.create_line(i * self.sutun_en, self.px(12), i * self.sutun_en,
                                    boy - self.px(12), fill=KENAR)
+        if dipnot:
+            self.tuval.create_text(en - self.px(14), boy - self.px(10), text=dipnot, anchor="se",
+                                   fill=SOLUK, font=("Segoe UI", 9))
         self.ciz(None)
         self.top.deiconify()
         self.top.update_idletasks()
@@ -585,6 +705,100 @@ class AcilirMenu:
         if AcilirMenu.acik is self:
             AcilirMenu.acik = None
             self.top.destroy()
+
+
+class GuncellemePenceresi:
+    """Yeni sürümü haber verir; Evet denirse indirip programı yeniden başlatır."""
+
+    def __init__(self, program, bilgi):
+        self.program, self.bilgi, self.indirme = program, bilgi, None
+        pencere = program.pencere
+        self.kok, self.px = pencere.kok, pencere.px
+        en, boy = self.en, self.boy = self.px(380), self.px(214)
+        self.top = tk.Toplevel(self.kok, bg=ZEMIN)
+        self.top.withdraw()
+        self.top.overrideredirect(True)
+        x, y, p_en, p_boy = pencere.dis_sinir()
+        self.top.geometry(f"{en}x{boy}+{x + (p_en - en) // 2}+{y + (p_boy - boy) // 2}")
+        self.tuval = tk.Canvas(self.top, bg=ZEMIN, highlightthickness=0)
+        self.tuval.pack(fill="both", expand=True)
+        zemin_koy(self.tuval, en, boy, self.px(14), ZEMIN, KENAR)
+        self.tuval.create_image(self.px(24), self.px(34), image=pencere.kedi_foto, anchor="w")
+        self.yaz(self.px(62), self.px(34), metin("yeni_surum"), YAZI, 13, "bold")
+        for sira, (ad, surum, renk) in enumerate((("surumunuz", SURUM, YAZI),
+                                                  ("yeni_surumunuz", bilgi["surum"], VURGU))):
+            satir_y = self.px(74 + 24 * sira)
+            self.yaz(self.px(24), satir_y, metin(ad), SOLUK, 10)
+            self.yaz(self.px(190), satir_y, surum, renk, 11, "bold")
+        self.top.bind("<Escape>", lambda _: self.kapat())
+        self.top.bind("<Return>", lambda _: self.evet() if not self.indirme else None)
+        self.sor(metin("guncelle_soru"), ("evet", self.evet), ("hayir", self.kapat))
+        self.top.deiconify()
+        self.top.update_idletasks()
+        h, cap = pencere.tanitici(self.top), self.px(28)
+        # Ana pencereye bağlı olsun: hep onun önünde dursun, onunla birlikte küçülsün
+        USER32.SetWindowLongPtrW(h, -8, pencere.tanitici())
+        USER32.SetWindowPos(h, None, 0, 0, 0, 0, 0x1 | 0x2 | 0x10)
+        USER32.SetWindowRgn(h, GDI32.CreateRoundRectRgn(0, 0, en + 1, boy + 1, cap, cap), True)
+        self.top.grab_set()   # yanıt verilene kadar arkadaki pencere tıklanmasın
+        self.top.focus_force()
+
+    def yaz(self, x, y, yazi, renk, boyut, *kalin, etiket=""):
+        self.tuval.create_text(x, y, text=yazi, anchor="w", fill=renk, tags=etiket,
+                               font=("Segoe UI", boyut, *kalin))
+
+    def sor(self, yazi, *dugmeler):
+        """Alttaki yazıyı ve düğmeleri değiştirir. İlk düğme vurgulu olur (tek değilse)."""
+        for parca in self.tuval.winfo_children():
+            parca.destroy()
+        self.tuval.delete("alt")
+        self.yaz(self.px(24), self.px(130), yazi, YAZI, 11, etiket="alt")
+        x = self.en - self.px(20)
+        for i, (ad, komut) in reversed(list(enumerate(dugmeler))):
+            renkler = (("VURGU", "VURGU_UZERI", "VURGU_YAZI") if i == 0 and len(dugmeler) > 1
+                       else ("OLUK", "KENAR", "YAZI"))
+            dugme = YuvarlakDugme(self.tuval, ad, komut, self.program.pencere.olcek, renkler,
+                                  ("Segoe UI", 10, "bold"), (24, 8), 10)
+            self.tuval.create_window(x, self.boy - self.px(18), window=dugme, anchor="se",
+                                     tags="alt")
+            x -= dugme.en + self.px(10)
+
+    def evet(self):
+        self.indirme = Indirme(self.bilgi)
+        self.sor("", ("iptal", self.kapat))
+        self.indirme.start()
+        self.ilerlet()
+
+    def ilerlet(self):
+        if not self.indirme or self.indirme.iptal:
+            return
+        if not self.indirme.is_alive():
+            self.bitir()
+            return
+        oran = self.indirme.oran
+        self.tuval.delete("ilerleme")
+        self.yaz(self.px(24), self.px(130), metin("indiriliyor", yuzde=int(100 * oran)), YAZI, 11,
+                 etiket=("alt", "ilerleme"))
+        sol, sag, y = self.px(27), self.en - self.px(27), self.px(152)
+        for son, renk in ((sag, OLUK), (sol + (sag - sol) * oran, VURGU)):
+            self.tuval.create_line(sol, y, son, y, fill=renk, width=self.px(5), capstyle="round",
+                                   tags=("alt", "ilerleme"))
+        self.kok.after(50, self.ilerlet)
+
+    def bitir(self):
+        try:
+            if not self.indirme.oldu:
+                raise OSError
+            yeni_surumu_baslat(self.indirme.yol, self.program.yol)
+        except OSError:
+            self.sor(metin("guncellenemedi"), ("kapat", self.kapat))
+        else:
+            self.kok.destroy()
+
+    def kapat(self):
+        if self.indirme:
+            self.indirme.iptal = True
+        self.top.destroy()
 
 
 class Kalp:
@@ -1588,6 +1802,7 @@ USER32.DeferWindowPos.restype = wintypes.HANDLE
 USER32.EndDeferWindowPos.argtypes = [wintypes.HANDLE]
 USER32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
 USER32.GetAncestor.restype = wintypes.HWND
+USER32.IsIconic.argtypes = USER32.IsWindowEnabled.argtypes = [wintypes.HWND]
 USER32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
 USER32.SetForegroundWindow.argtypes = [wintypes.HWND]
 USER32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
@@ -1647,7 +1862,7 @@ class Program:
                 (metin("tema"), [(ad, metin(ad), (t["ZEMIN"], t["VURGU"]))
                                  for ad, t in TEMALAR.items()], self.tema, self.tema_sec),
                 (metin("dil"), [(kod, ad, None) for kod, ad in DILLER.items()], DIL,
-                 self.dil_sec)), self.pencere.px(150)))
+                 self.dil_sec)), self.pencere.px(150), f"v{SURUM}"))
 
         # Kutunun dışına tıklanınca yazılan sayı geçerli olsun
         for pencere in (kok, self.pencere.panel_pencere):
@@ -1668,6 +1883,20 @@ class Program:
             self.tema_sec(kayit["tema"], hatirla=False)
         if kayit["dil"] != DIL:
             self.dil_sec(kayit["dil"], hatirla=False)
+
+        if getattr(sys, "frozen", False):   # yalnızca exe kendini güncelleyebilir
+            threading.Thread(target=eski_surumu_temizle, daemon=True).start()
+            threading.Thread(target=lambda: self.kuyruk.put(
+                ("guncelleme", None, guncelleme_ara(), None)), daemon=True).start()
+
+    def guncelleme_sor(self, bilgi):
+        """Kullanıcı bir işin ortasındaysa bitirmesini bekleyip güncellemeyi sorar."""
+        h = self.pencere.tanitici()
+        if (self.pencere.animasyon or self.kaydediyor or AcilirMenu.acik or fare_durumu()[2]
+                or USER32.IsIconic(h) or not USER32.IsWindowEnabled(h)):   # dosya penceresi açık
+            self.kok.after(300, self.guncelleme_sor, bilgi)
+        else:
+            self.guncelleme = GuncellemePenceresi(self, bilgi)
 
     # --- tema ve dil ---
 
@@ -2076,7 +2305,10 @@ class Program:
         self.kok.after(15, self.kuyrugu_oku)
 
     def sonuc(self, tur, no, veri, boyut):
-        if tur in ("kaydedildi", "kayit_hatasi"):
+        if tur == "guncelleme":
+            if veri:
+                self.guncelleme_sor(veri)
+        elif tur in ("kaydedildi", "kayit_hatasi"):
             self.kaydediyor = False
             self.dugme.configure(state="normal")
             if tur == "kaydedildi":
