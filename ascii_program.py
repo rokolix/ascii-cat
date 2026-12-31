@@ -11,6 +11,7 @@ import queue
 import random
 import subprocess
 import sys
+import textwrap
 import threading
 import time
 import tkinter as tk
@@ -23,7 +24,7 @@ from PIL import (Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter, ImageF
                  ImageSequence, ImageTk)
 from tkinterdnd2 import COPY, DND_FILES, TkinterDnD
 
-SURUM = "1.4"        # yeni sürüm çıkarken GitHub'daki etiketle (v1.4) aynı olmalı
+SURUM = "1.5"        # yeni sürüm çıkarken GitHub'daki etiketle (v1.5) aynı olmalı
 SURUM_ADRESI = "https://api.github.com/repos/rokolix/ascii-cat/releases/latest"
 INDIRME_ADRESI = "https://github.com/rokolix/ascii-cat/releases/download/"
 EXE_ADI = "ASCII-Cat.exe"
@@ -33,20 +34,22 @@ HUCRE = 12           # her harfin kapladığı alan (piksel)
 # Temalar. Bir temanın içinde iki renk birbirinin aynısı olmamalı: tema değişirken
 # parçaların yeni rengi eskisine bakılarak bulunuyor.
 RENK_ADLARI = ("ZEMIN", "PANEL", "YAZI", "SOLUK", "VURGU", "VURGU_UZERI", "VURGU_YAZI", "KENAR",
-               "OLUK", "SERIT", "PASIF", "PASIF_YAZI", "DUGME_PASIF", "DUGME_PASIF_YAZI")
+               "OLUK", "SERIT", "PASIF", "PASIF_YAZI", "DUGME_PASIF", "DUGME_PASIF_YAZI",
+               "UYARI")
 TEMALAR = {ad: dict(zip(RENK_ADLARI, renkler.split())) for ad, renkler in {
     "Orijinal": "#181a28 #0b0c12 #fff1ea #b0a4aa #ff8a70 #ffa58a #1b1d29 #4a4054 "
-                "#2d2a3c #242336 #544e60 #756d7e #4a3640 #a8949a",
+                "#2d2a3c #242336 #544e60 #756d7e #4a3640 #a8949a #ff5555",
     "Blue": "#15161c #000000 #e8e8ee #9a9cab #5b7cfa #6f8bff #ffffff #3a3d4d "
-            "#2a2c38 #1f212b #4a4c59 #5d5f6e #2b3150 #8d90a3",
+            "#2a2c38 #1f212b #4a4c59 #5d5f6e #2b3150 #8d90a3 #ff6464",
     "White": "#fbfbfd #eceef3 #1d1f28 #636675 #d94f3a #e8644f #ffffff #cdd0da "
-             "#e3e5ec #f0f1f5 #b9bcc8 #a3a6b3 #f1cdc6 #a0675c",
+             "#e3e5ec #f0f1f5 #b9bcc8 #a3a6b3 #f1cdc6 #a0675c #c41e1e",
     "Dark": "#121212 #000000 #f2f2f2 #a0a0a0 #e4e4e4 #ffffff #141414 #3c3c3c "
-            "#2a2a2a #1d1d1d #4d4d4d #666666 #333333 #8a8a8a",
+            "#2a2a2a #1d1d1d #4d4d4d #666666 #333333 #8a8a8a #ff6464",
 }.items()}
 globals().update(TEMALAR["Orijinal"])
 AYAR_DOSYASI = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")),
                             "ASCII Cevirici", "ayarlar.json")
+MESAJ_SINIRI = 2000   # Discord'da bir mesaja sığan karakter
 UZANTILAR = "*.png *.jpg *.jpeg *.gif *.bmp *.webp *.tif *.tiff"
 
 # Harf dizileri: soldaki resmin koyu, sağdaki açık yerlerinde kullanılır
@@ -74,6 +77,7 @@ DILLER = {"en": "English", "tr": "Türkçe"}
 METINLER = {
     "detay": ("Detail", "Detay"),
     "kaydet": ("Save", "Kaydet"),
+    "kopyala": ("Copy text", "Yazıyı kopyala"),
     "serit": ("MORE SETTINGS", "EK AYARLAR"),
     "panel": ("More settings", "Ek ayarlar"),
     "sifirla": ("Reset", "Varsayılana dön"),
@@ -123,9 +127,27 @@ METINLER = {
     "kaydediliyor": ("Saving...", "Kaydediliyor..."),
     "kaydedildi": ("Saved: {yol}", "Kaydedildi: {yol}"),
     "kaydedilemedi": ("Could not save", "Kaydedilemedi"),
+    "duz_yazi": ("Plain text", "Düz yazı"),
+    "discord": ("Discord / WhatsApp", "Discord / WhatsApp"),
+    "kopyalandi": ("Copied as text: {en}x{boy}, {sayi} characters.\n"
+                   "Paste it where letters have equal width, like Notepad.",
+                   "Yazı olarak kopyalandı: {en}x{boy}, {sayi} karakter.\n"
+                   "Harfleri eşit genişlikte olan yere yapıştır, örneğin Not Defteri."),
+    "discord_kopyalandi": ("Copied for Discord: {en}x{boy}, {sayi} characters.\n"
+                           "Just paste it into your message.",
+                           "Discord için kopyalandı: {en}x{boy}, {sayi} karakter.\n"
+                           "Mesaj kutusuna yapıştırman yeterli."),
+    "discord_kuculdu": ("Copied for Discord: {en}x{boy}, {sayi} characters.\n"
+                        "It was over the 2000 character limit, so it was made smaller.",
+                        "Discord için kopyalandı: {en}x{boy}, {sayi} karakter.\n"
+                        "2000 karakter sınırını aştığı için küçültüldü."),
+    "yazi_bos": ("There are no characters to copy with these settings.",
+                 "Bu ayarlarla kopyalanacak harf çıkmıyor."),
+    "kopyalanamadi": ("Could not copy: {hata}", "Kopyalanamadı: {hata}"),
     # açılan pencereler
     "resim_sec": ("Choose an image", "Resim seç"),
     "resimler": ("Images", "Resimler"),
+    "yazi_dosyasi": ("Text file", "Yazı dosyası"),
     "tum_dosyalar": ("All files", "Tüm dosyalar"),
     "acilamadi": ("Could not open", "Açılamadı"),
     "acilamadi_uzun": ("This file could not be opened as an image:\n{yol}",
@@ -135,6 +157,10 @@ METINLER = {
                      "{ad} zaten var. Üzerine yazılsın mı?"),
     # güncelleme
     "yeni_surum": ("New update available", "Yeni güncelleme var"),
+    "guncelleme_ara": ("Check for update", "Güncelleme ara"),
+    "araniyor": ("Checking...", "Bakılıyor..."),
+    "guncel": ("No update available", "Güncelleme yok"),
+    "baglanti_yok": ("Connection Error", "Bağlantı Hatası"),
     "surumunuz": ("Your version", "Sizin sürümünüz"),
     "yeni_surumunuz": ("New version", "Yeni sürüm"),
     "guncelle_soru": ("Do you want to update?", "Güncellemek istiyor musunuz?"),
@@ -168,22 +194,27 @@ def adresi_ac(adres):
     return urllib.request.urlopen(istek, timeout=8)
 
 
-def guncelleme_ara():
-    """GitHub'da daha yeni sürüm varsa bilgilerini döndürür; yoksa ya da internet yoksa None."""
-    try:
-        with adresi_ac(SURUM_ADRESI) as yanit:
-            yayin = json.load(yanit)
-        surum = yayin["tag_name"].lower().lstrip("v")
-        if surum_sayisi(surum) <= surum_sayisi(SURUM):
-            return None
-        for dosya in yayin["assets"]:
-            tur, _, ozet = (dosya.get("digest") or "").partition(":")
-            adres = dosya["browser_download_url"]
-            if dosya["name"] == EXE_ADI and tur == "sha256" and adres.startswith(INDIRME_ADRESI):
-                return {"surum": surum, "adres": adres, "boyut": dosya["size"], "ozet": ozet}
-    except Exception:   # internet yok, GitHub yanıt vermiyor...: program normal çalışsın
-        pass
+def guncelleme_sorgula():
+    """GitHub'da daha yeni sürüm varsa bilgilerini, yoksa None döndürür. Bağlanamazsa hata verir."""
+    with adresi_ac(SURUM_ADRESI) as yanit:
+        yayin = json.load(yanit)
+    surum = yayin["tag_name"].lower().lstrip("v")
+    if surum_sayisi(surum) <= surum_sayisi(SURUM):
+        return None
+    for dosya in yayin["assets"]:
+        tur, _, ozet = (dosya.get("digest") or "").partition(":")
+        adres = dosya["browser_download_url"]
+        if dosya["name"] == EXE_ADI and tur == "sha256" and adres.startswith(INDIRME_ADRESI):
+            return {"surum": surum, "adres": adres, "boyut": dosya["size"], "ozet": ozet}
     return None
+
+
+def guncelleme_ara():
+    """Açılıştaki sessiz kontrol: bağlanamazsa da None döner, program normal çalışır."""
+    try:
+        return guncelleme_sorgula()
+    except Exception:
+        return None
 
 
 class Indirme(threading.Thread):
@@ -327,21 +358,40 @@ def kenarlari_bul(rgb, dolu, guc):
     return ImageChops.multiply(maske, dolu)
 
 
-def cevir(resim, ayar, hafiza):
+def kucult(resim, ayar, yazi=False):
+    """Resmi, her pikseli bir harf olacak boyuta getirir."""
     resim = resim.convert("RGBA")
     yumusak = ayar["kalite"] in ("Yumuşak küçültme", "İkisi birden")
-    resim.thumbnail((ayar["detay"], ayar["detay"]), Image.LANCZOS if yumusak else Image.NEAREST)
-    boyut = (resim.width * HUCRE, resim.height * HUCRE)
-    # Boşluklar koyu uca eklenir: arttıkça koyu yerler siyah kalır
-    harfler = " " * ayar["bosluk"] + GRADYANLAR[ayar["gradyan"]]
-    if hafiza.get("boyut") != boyut:
-        hafiza["boyut"] = boyut
-        hafiza["desenler"] = {h: harf_deseni(h, *resim.size) for h in set(harfler) - {" "}}
+    suzgec = Image.LANCZOS if yumusak else Image.NEAREST
+    kucuk = resim.copy() if yazi else resim
+    kucuk.thumbnail((ayar["detay"], ayar["detay"]), suzgec)
+    if yazi:   # yazıda satırlar harflerin yaklaşık iki katı yüksek: resim uzamasın
+        return resim.resize((kucuk.width, max(round(kucuk.height / 2), 1)), suzgec)
+    return kucuk
 
+
+def harf_dizisi(ayar):
+    # Boşluklar koyu uca eklenir: arttıkça koyu yerler siyah kalır
+    return " " * ayar["bosluk"] + GRADYANLAR[ayar["gradyan"]]
+
+
+def hucreleri_bul(resim, ayar, hafiza):
+    """Her harfin rengini ve harf konacak yerlerin maskesini döndürür."""
     dolu = resim.getchannel("A").point(lambda a: 255 if a >= 128 else 0)
     rgb = renkleri_ayarla(resim.convert("RGB"), dolu, ayar, hafiza)
     if ayar["kenar_acik"]:
         dolu = kenarlari_bul(rgb, dolu, ayar["kenar"])
+    return rgb, dolu
+
+
+def cevir(resim, ayar, hafiza):
+    resim, harfler = kucult(resim, ayar), harf_dizisi(ayar)
+    boyut = (resim.width * HUCRE, resim.height * HUCRE)
+    if hafiza.get("boyut") != boyut:
+        hafiza["boyut"] = boyut
+        hafiza["desenler"] = {h: harf_deseni(h, *resim.size) for h in set(harfler) - {" "}}
+
+    rgb, dolu = hucreleri_bul(resim, ayar, hafiza)
     parlaklik = gri_yap(rgb)
 
     maske = Image.new("L", boyut)
@@ -372,7 +422,57 @@ def kareleri_cevir(yol, ayar):
             yield cevir(ImageOps.exif_transpose(kare.copy()), ayar, hafiza), sure
 
 
-def kaydet(yol, hedef, ayar):
+def yaziya_cevir(yol, ayar, sira=0):
+    """Dosyanın sira numaralı karesini düz yazı olarak döndürür."""
+    return kareyi_yaz(kareleri_oku(yol, sira), ayar)
+
+
+def kareleri_oku(yol, sira):
+    """İlk kareyi ve sira numaralı kareyi okur; otomatik kontrastın sınırları ilkinden alınır."""
+    kareler = []
+    with Image.open(yol) as kaynak:
+        for no in sorted({0, sira}):
+            if no:
+                kaynak.seek(no)
+            kareler.append(ImageOps.exif_transpose(kaynak.copy()).convert("RGBA"))
+    return kareler
+
+
+def kareyi_yaz(kareler, ayar):
+    """kareler'in sonuncusunu yazıya çevirir."""
+    harfler, hafiza = harf_dizisi(ayar), {}
+    for kare in kareler:
+        resim = kucult(kare, ayar, yazi=True)
+        rgb, dolu = hucreleri_bul(resim, ayar, hafiza)
+    yazi = "".join(harfler[p * len(harfler) // 256] if d else " "
+                   for p, d in zip(gri_yap(rgb).tobytes(), dolu.tobytes()))
+    satirlar = [yazi[i:i + resim.width].rstrip() for i in range(0, len(yazi), resim.width)]
+    return "\n".join(satirlar).strip("\n")   # üstteki ve alttaki boş satırlar gitsin
+
+
+def discord_yazisi(yol, ayar, sira=0):
+    """(kod bloğu içinde yazı, küçültüldü mü): gerekirse detay düşürülüp tek mesaja sığdırılır."""
+    kareler = kareleri_oku(yol, sira)
+
+    def yaz(detay):
+        yazi = textwrap.dedent(kareyi_yaz(kareler, {**ayar, "detay": detay}))
+        return f"```\n{yazi}\n```" if yazi else ""
+
+    sonuc = yaz(ayar["detay"])
+    if len(sonuc) <= MESAJ_SINIRI:
+        return sonuc, False
+    az, cok = 1, ayar["detay"]   # az sığar, cok sığmaz: aradaki en büyük sığanı bul
+    while cok - az > 1:
+        orta = (az + cok) // 2
+        deneme = yaz(orta)
+        if len(deneme) <= MESAJ_SINIRI:
+            az, sonuc = orta, deneme
+        else:
+            cok = orta
+    return sonuc, True
+
+
+def kaydet(yol, hedef, ayar, sira=0):
     # Önce geçici dosyaya yaz: hata olursa eski dosya bozulmasın.
     gecici = hedef + ".tmp"
     try:
@@ -380,6 +480,9 @@ def kaydet(yol, hedef, ayar):
             kareler, sureler = zip(*kareleri_cevir(yol, ayar))
             kareler[0].save(gecici, format="GIF", save_all=True, append_images=kareler[1:],
                             duration=list(sureler), loop=0)
+        elif hedef.lower().endswith(".txt"):
+            with open(gecici, "w", encoding="utf-8") as dosya:
+                dosya.write(yaziya_cevir(yol, ayar, sira) + "\n")
         else:
             kare, _ = next(kareleri_cevir(yol, ayar))
             kare.save(gecici, format="PNG")
@@ -547,11 +650,12 @@ class YuvarlakDugme(tk.Canvas):
 
     def boya(self, uzerinde=False):
         renk, uzeri, yazi = (globals()[ad] for ad in self.renkler)
+        asil = self.renkler[0] == "VURGU"
         if self["state"] == "disabled":
-            renk = DUGME_PASIF
+            renk = DUGME_PASIF if asil else OLUK
         elif uzerinde:
             renk = uzeri
-        self.itemconfigure("yazi", fill=yazi, disabledfill=DUGME_PASIF_YAZI)
+        self.itemconfigure("yazi", fill=yazi, disabledfill=DUGME_PASIF_YAZI if asil else PASIF_YAZI)
         zemin_koy(self, self.en, self.boy, self.r, renk)
 
     def configure(self, **ayar):
@@ -662,7 +766,8 @@ class AcilirMenu:
 
     acik = None   # aynı anda tek menü açık olur
 
-    def __init__(self, sahip, pencere, sutunlar, en, dipnot=None):
+    def __init__(self, sahip, pencere, sutunlar, en, dipnot=None, yukari=False,
+                 dugme=None):
         self.sahip, self.sutunlar, self.px = sahip, sutunlar, pencere.px
         self.satir, self.bosluk, self.sutun_en = self.px(32), self.px(6), en
         self.baslik_boy = self.px(26) if sutunlar[0][0] else 0
@@ -675,6 +780,10 @@ class AcilirMenu:
         self.top.attributes("-topmost", True)
         x, y = sahip.winfo_rootx(), sahip.winfo_rooty() + sahip.winfo_height() + self.px(4)
         if y + boy > pencere.calisma_alani()[3]:   # altta yer yoksa yukarı aç
+            yukari = True
+        elif yukari:   # pencerenin sağ altındaki düğme: menü içeride kalsın
+            x += sahip.winfo_width() - en
+        if yukari:
             y = sahip.winfo_rooty() - boy - self.px(4)
         self.top.geometry(f"{en}x{boy}+{x}+{y}")
         self.boy = boy
@@ -692,6 +801,18 @@ class AcilirMenu:
         if dipnot:
             self.tuval.create_text(en - self.px(14), boy - self.px(10), text=dipnot, anchor="se",
                                    fill=SOLUK, font=("Segoe UI", 9))
+        self.dugme, self.silinme = None, None
+        if dugme:   # dipnotun solunda küçük düğme: (yazı, komut)
+            yazi, self.dugme_komutu = dugme
+            tip = tkfont.Font(font=("Segoe UI", 9))
+            d_en, d_boy = tip.measure(yazi) + self.px(16), self.px(24)
+            sag = en - self.px(22) - tip.measure(dipnot or "")
+            self.dugme = (sag - d_en, boy - self.px(7) - d_boy, sag, boy - self.px(7))
+            self.dugme_zeminleri = [ImageTk.PhotoImage(yuvarlak(
+                d_en, d_boy, self.px(7), renk, KENAR, dis=OLUK)) for renk in (ZEMIN, KENAR)]
+            self.tuval.create_image(*self.dugme[:2], anchor="nw", tags="dugme")
+            self.tuval.create_text(sag - d_en // 2, self.dugme[1] + d_boy // 2, text=yazi,
+                                   fill=YAZI, font=("Segoe UI", 9))
         self.ciz(None)
         self.top.deiconify()
         self.top.update_idletasks()
@@ -714,12 +835,18 @@ class AcilirMenu:
     def hangisi(self, x, y):
         """Farenin üstünde olduğu (sütun, satır)."""
         sutun, satir = x // self.sutun_en, (y - self.bosluk - self.baslik_boy) // self.satir
+        if self.dugme and (self.dugme[0] <= x < self.dugme[2]
+                           and self.dugme[1] <= y < self.dugme[3]):
+            return "dugme"
         if 0 <= sutun < len(self.sutunlar) and 0 <= satir < len(self.sutunlar[sutun][1]):
             return sutun, satir
         return None
 
     def ciz(self, uzerinde):
         self.tuval.delete("satir")
+        if self.dugme:
+            self.tuval.itemconfigure("dugme",
+                                     image=self.dugme_zeminleri[uzerinde == "dugme"])
         for s, (baslik, satirlar, secili, _) in enumerate(self.sutunlar):
             sol = s * self.sutun_en
             if baslik:
@@ -750,14 +877,41 @@ class AcilirMenu:
 
     def tikla(self, olay):
         secim = self.hangisi(olay.x, olay.y)
-        if secim:
+        if secim == "dugme":
+            self.dugme_komutu(self)
+        elif secim:
             _, satirlar, _, komut = self.sutunlar[secim[0]]
             self.kapat()
             komut(satirlar[secim[1]][0])
 
+    def bildir(self, yazi, renk, kalici=False):
+        """Düğmenin üstüne yazı yazar; kalıcı değilse 2 saniye sonra silikleşerek kaybolur."""
+        if self.silinme:
+            self.top.after_cancel(self.silinme)
+            self.silinme = None
+        self.tuval.delete("bildiri")
+        x = (self.dugme[0] + self.dugme[2]) // 2
+        self.tuval.create_text(x, self.dugme[1] - self.px(6), text=yazi, anchor="s", fill=renk,
+                               font=("Segoe UI", 9, "bold"), tags="bildiri")
+        if not kalici:
+            self.silinme = self.top.after(2000, self.silikles, renk, 1)
+
+    def silikles(self, renk, adim):
+        if adim > 20:
+            self.silinme = None
+            self.tuval.delete("bildiri")
+            return
+        # Tk'de yazı saydam olamıyor: rengi menünün zeminine doğru kayar
+        ara = Image.blend(Image.new("RGB", (1, 1), renk), Image.new("RGB", (1, 1), OLUK),
+                          adim / 20).getpixel((0, 0))
+        self.tuval.itemconfigure("bildiri", fill="#%02x%02x%02x" % ara)
+        self.silinme = self.top.after(30, self.silikles, renk, adim + 1)
+
     def kapat(self):
         if AcilirMenu.acik is self:
             AcilirMenu.acik = None
+            if self.silinme:
+                self.top.after_cancel(self.silinme)
             self.top.destroy()
 
 
@@ -1108,7 +1262,7 @@ class Pencere:
         kok.overrideredirect(True)
         sol, ust, sag, alt = self.calisma_alani()
         en, boy = self.px(en), min(self.px(boy), alt - ust - self.px(20))
-        self.en_az = (self.px(430), min(self.px(690), boy))
+        self.en_az = (self.px(510), min(self.px(690), boy))
         self.ana = [sol + (sag - sol - en) // 2, ust + (alt - ust - boy) // 2, en, boy]
 
         yilbasi = yilbasi_mi()
@@ -2115,6 +2269,7 @@ class Program:
         self.oynatma = None
         self.bekleyen = None
         self.kaydediyor = False
+        self.guncelleme, self.kontrol_ediliyor = None, False
         self.kuyruk = queue.Queue()
         self.surguler, self.secenekler = {}, {}
         self.dugmeler, self.liste_cizimleri = [], []
@@ -2136,9 +2291,14 @@ class Program:
         self.dugme = YuvarlakDugme(alt, "kaydet", self.kaydet, olcek,
                                    ("VURGU", "VURGU_UZERI", "VURGU_YAZI"),
                                    ("Segoe UI", 11, "bold"), (28, 11), 12)
-        self.dugme.configure(state="disabled")
-        self.dugmeler.append(self.dugme)
+        self.kopyala_dugmesi = YuvarlakDugme(alt, "kopyala", lambda: None, olcek,
+                                             ("OLUK", "KENAR", "YAZI"),
+                                             ("Segoe UI", 10), (14, 12), 12)
+        self.kopyala_dugmesi.bind("<Button-1>", lambda _: self.kopya_menusu())
+        self.dugmeler += self.dugme, self.kopyala_dugmesi
+        self.dugmeleri_ac(False)
         self.dugme.pack(side="right")
+        self.kopyala_dugmesi.pack(side="right", padx=(0, 8))
         self.surguler["detay"] = Surgu(alt, 20, 200, VARSAYILAN["detay"], self.yenile_gecikmeli,
                                        self.pencere.olcek)
         self.surguler["detay"].pack(side="left", fill="x", expand=True, padx=12)
@@ -2154,7 +2314,10 @@ class Program:
                 (metin("tema"), [(ad, metin(ad), (t["ZEMIN"], t["VURGU"]))
                                  for ad, t in TEMALAR.items()], self.tema, self.tema_sec),
                 (metin("dil"), [(kod, ad, None) for kod, ad in DILLER.items()], DIL,
-                 self.dil_sec)), self.pencere.px(150), f"v{SURUM}"))
+                 self.dil_sec)), self.pencere.px(170), f"v{SURUM}", False,
+            # yalnızca exe kendini güncelleyebilir
+            (metin("guncelleme_ara"), self.guncelleme_kontrol)
+            if getattr(sys, "frozen", False) else None))
 
         # Kutunun dışına tıklanınca yazılan sayı geçerli olsun
         for pencere in (kok, self.pencere.panel_pencere):
@@ -2181,8 +2344,35 @@ class Program:
             threading.Thread(target=lambda: self.kuyruk.put(
                 ("guncelleme", None, guncelleme_ara(), None)), daemon=True).start()
 
+    def guncelleme_kontrol(self, menu):
+        """Kedi menüsündeki düğme: GitHub'a bakar, sonucu menüde ya da soru penceresinde gösterir."""
+        menu.bildir(metin("araniyor"), SOLUK, kalici=True)
+        if self.kontrol_ediliyor:
+            return
+        self.kontrol_ediliyor = True
+
+        def bak():
+            try:
+                self.kuyruk.put(("kontrol", None, guncelleme_sorgula(), None))
+            except Exception:   # internet yok ya da GitHub yanıt vermiyor
+                self.kuyruk.put(("kontrol", None, "baglanti_yok", None))
+
+        threading.Thread(target=bak, daemon=True).start()
+
+    def kontrol_bitti(self, sonuc):
+        self.kontrol_ediliyor = False
+        menu = AcilirMenu.acik
+        if isinstance(sonuc, dict):
+            if menu:
+                menu.kapat()
+            self.guncelleme_sor(sonuc)
+        elif menu and menu.dugme:   # menü bu arada kapandıysa söylenecek bir şey yok
+            menu.bildir(metin(sonuc or "guncel"), UYARI if sonuc else YAZI)
+
     def guncelleme_sor(self, bilgi):
         """Kullanıcı bir işin ortasındaysa bitirmesini bekleyip güncellemeyi sorar."""
+        if self.guncelleme and self.guncelleme.top.winfo_exists():   # zaten soruluyor
+            return
         h = self.pencere.tanitici()
         if (self.pencere.animasyon or self.kaydediyor or AcilirMenu.acik or fare_durumu()[2]
                 or USER32.IsIconic(h) or not USER32.IsWindowEnabled(h)):   # dosya penceresi açık
@@ -2388,7 +2578,8 @@ class Program:
 
     def durum_yaz(self, anahtar, **bilgi):
         self.durum_bilgisi = (anahtar, bilgi)   # dil değişince yeniden yazmak için
-        self.durum.configure(text=metin(anahtar, **bilgi))
+        self.durum.configure(text=metin(anahtar, **bilgi),
+                             fg=UYARI if anahtar == "discord_kuculdu" else SOLUK)
 
     # --- resim alma ---
 
@@ -2423,7 +2614,7 @@ class Program:
                                  parent=self.kok)
             return
         self.yol = os.path.abspath(yol)
-        self.dugme.configure(state="disabled")
+        self.dugmeleri_ac(False)
         self.yenile()
 
     # --- önizleme ---
@@ -2532,7 +2723,7 @@ class Program:
         self.fotolar, self.boyut = {}, boyut
         self.oynat(0)
         if not self.kaydediyor:
-            self.dugme.configure(state="normal")
+            self.dugmeleri_ac(True)
         self.durum_yaz("gif" if len(kareler) > 1 else "resim", ad=os.path.basename(self.yol),
                        en=boyut[0], boy=boyut[1], kare=len(kareler))
 
@@ -2555,38 +2746,91 @@ class Program:
         if len(self.kareler) > 1:
             self.oynatma = self.kok.after(sure, self.oynat, (sira + 1) % len(self.kareler))
 
-    # --- kaydetme ---
+    # --- kaydetme ve kopyalama ---
 
-    def kaydet(self):
+    def dugmeleri_ac(self, acik):
+        for dugme in (self.dugme, self.kopyala_dugmesi):
+            dugme.configure(state="normal" if acik else "disabled")
+
+    def son_ayarlar(self):
         for surgu in self.surguler.values():
             surgu.kutuyu_oku()  # Enter'a basılmadan bırakılan sayıları da al
-        ayar = self.ayarlar()
+        return self.ayarlar()
+
+    def kaydet(self):
+        ayar, sira = self.son_ayarlar(), self.sira
         klasor, dosya = os.path.split(self.yol)
         uzanti = ".gif" if len(self.kareler) > 1 else ".png"
-        hedef = filedialog.asksaveasfilename(
+        tur = tk.StringVar(self.kok)
+        secilen = filedialog.asksaveasfilename(
             parent=self.kok, title=metin("kaydet"), initialdir=klasor,
             initialfile=os.path.splitext(dosya)[0] + "_ascii" + uzanti,
-            defaultextension=uzanti, filetypes=[(uzanti[1:].upper(), "*" + uzanti)])
-        if not hedef:
+            defaultextension=uzanti, typevariable=tur,
+            filetypes=[(uzanti[1:].upper(), "*" + uzanti), (metin("yazi_dosyasi"), "*.txt")])
+        if not secilen:
             return
-        if not hedef.lower().endswith(uzanti):
-            hedef += uzanti
+        ad, son = os.path.splitext(secilen)
+        yazi = son.lower() == ".txt" or tur.get() == metin("yazi_dosyasi")
+        istenen = ".txt" if yazi else uzanti
+        hedef = secilen
+        if son.lower() != istenen:
+            hedef = (ad if son.lower() == uzanti else secilen) + istenen
             if os.path.exists(hedef) and not messagebox.askyesno(
                     metin("uzerine"), metin("uzerine_uzun", ad=os.path.basename(hedef)),
                     parent=self.kok):
                 return
-        self.kaydediyor = True
-        self.dugme.configure(state="disabled")
         self.durum_yaz("kaydediliyor")
-        threading.Thread(target=self.kayit_isi, daemon=True,
-                         args=(self.yol, hedef, ayar)).start()
+        self.arkada_yap("kaydedildi", "kayit_hatasi",
+                        lambda yol=self.yol: (kaydet(yol, hedef, ayar, sira), hedef)[1])
 
-    def kayit_isi(self, yol, hedef, ayar):
+    def kopya_menusu(self):
+        if self.kopyala_dugmesi["state"] != "disabled":
+            AcilirMenu.ac_kapa(self.kopyala_dugmesi, self.pencere, (
+                (None, [(ad, metin(ad), None) for ad in ("discord", "duz_yazi")], None,
+                 self.kopyala),), self.pencere.px(170), None, True)
+
+    def kopyala(self, bicim):
+        """Ekranda görünen kareyi yazı olarak panoya koyar."""
+        if self.kaydediyor or not self.yol:
+            return
+        ayar, sira, yol = self.son_ayarlar(), self.sira, self.yol
+        if bicim == "discord":
+            def yap():
+                yazi, kuculdu = discord_yazisi(yol, ayar, sira)
+                return "discord_kuculdu" if kuculdu else "discord_kopyalandi", yazi
+        else:
+            def yap():
+                return "kopyalandi", yaziya_cevir(yol, ayar, sira)
+        self.durum_yaz("cevriliyor")
+        self.arkada_yap("kopyalandi", "kopya_hatasi", yap)
+
+    def arkada_yap(self, tamam, hata_turu, yap):
+        self.kaydediyor = True
+        self.dugmeleri_ac(False)
+
+        def calis():
+            try:
+                self.kuyruk.put((tamam, None, yap(), None))
+            except Exception as hata:
+                self.kuyruk.put((hata_turu, None, str(hata), None))
+
+        threading.Thread(target=calis, daemon=True).start()
+
+    def panoya_koy(self, durum, yazi):
+        if not yazi:
+            self.durum_yaz("yazi_bos")
+            return
         try:
-            kaydet(yol, hedef, ayar)
-            self.kuyruk.put(("kaydedildi", None, hedef, None))
-        except Exception as hata:
-            self.kuyruk.put(("kayit_hatasi", None, str(hata), None))
+            self.kok.clipboard_clear()
+            self.kok.clipboard_append(yazi)
+        except tk.TclError as hata:
+            self.durum_yaz("kopyalanamadi", hata=hata)
+            return
+        satirlar = yazi.split("\n")
+        if durum != "kopyalandi":
+            satirlar = satirlar[1:-1]   # ters tırnakları sayma
+        self.durum_yaz(durum, en=max(map(len, satirlar)), boy=len(satirlar),
+                       sayi=len(yazi))
 
     # --- arka plan işlerinin sonuçları ---
 
@@ -2599,13 +2843,19 @@ class Program:
         self.kok.after(15, self.kuyrugu_oku)
 
     def sonuc(self, tur, no, veri, boyut):
-        if tur == "guncelleme":
+        if tur == "kontrol":
+            self.kontrol_bitti(veri)
+        elif tur == "guncelleme":
             if veri:
                 self.guncelleme_sor(veri)
-        elif tur in ("kaydedildi", "kayit_hatasi"):
+        elif tur in ("kaydedildi", "kayit_hatasi", "kopyalandi", "kopya_hatasi"):
             self.kaydediyor = False
-            self.dugme.configure(state="normal")
-            if tur == "kaydedildi":
+            self.dugmeleri_ac(True)
+            if tur == "kopyalandi":
+                self.panoya_koy(*veri)
+            elif tur == "kopya_hatasi":
+                self.durum_yaz("kopyalanamadi", hata=veri)
+            elif tur == "kaydedildi":
                 self.durum_yaz("kaydedildi", yol=veri)
             else:
                 self.durum_yaz("kaydedilemedi")

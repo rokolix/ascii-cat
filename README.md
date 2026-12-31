@@ -17,7 +17,12 @@ The program is not signed, so Windows may show a "Windows protected your PC" war
 1. Drag and drop an image onto the window, or click the image area to choose one.
 2. Set the number of characters with **Detail**. You can also type the number into the box.
 3. Click the **MORE SETTINGS** strip on the left for brightness, contrast, edge detection and more.
-4. Click **Save**. GIFs are saved as animated GIFs, other images as PNG.
+4. Click **Save**. GIFs are saved as animated GIFs, other images as PNG. To save plain text instead, choose **Text file** as the file type.
+5. Click **Copy text** to copy the art as text:
+   - **Discord / WhatsApp:** ready to paste into a message. The code block marks are added for you, and it is made smaller if needed to fit Discord's 2000 character limit.
+   - **Plain text:** only the characters, at full size.
+
+Text has no colors, and with GIFs you get the frame shown at that moment. Plain text lines up only where all letters have the same width, such as Notepad. If it looks like a negative on a dark background, set **ASCII gradient** to **Reversed**.
 
 Opens PNG, JPG, GIF, BMP, WEBP and TIFF.
 
@@ -32,7 +37,7 @@ The program remembers your choices the next time you open it. Left-click the cat
 
 ### Updates
 
-When it starts, the program checks this GitHub page for a newer version and asks before updating. If you say yes, it downloads the new version and restarts. Your version number is in the bottom right corner of the cat menu. Automatic updates work from version 1.3 on; for older versions, download the file above.
+When it starts, the program checks this GitHub page for a newer version and asks before updating. If you say yes, it downloads the new version and restarts. Your version number is in the bottom right corner of the cat menu, and **Check for update** next to it looks for a new version whenever you want. Automatic updates work from version 1.3 on; for older versions, download the file above.
 
 ### Running from source
 
@@ -67,7 +72,12 @@ Program imzasız olduğu için Windows "Bilgisayarınızı korudu" uyarısı gö
 1. Resmi pencereye sürükleyip bırak ya da resim alanına tıklayıp seç.
 2. **Detay** ile harf sayısını ayarla. Sayıyı kutuya elle de yazabilirsin.
 3. Parlaklık, kontrast, kenar algılama gibi ayarlar için soldaki **EK AYARLAR** şeridine tıkla.
-4. **Kaydet**'e bas. GIF'ler hareketli GIF, diğer resimler PNG olarak kaydedilir.
+4. **Kaydet**'e bas. GIF'ler hareketli GIF, diğer resimler PNG olarak kaydedilir. Düz yazı olarak kaydetmek için dosya türünü **Yazı dosyası** seç.
+5. **Yazıyı kopyala** ile sonucu yazı olarak kopyala:
+   - **Discord / WhatsApp:** Mesaja yapıştırmaya hazır. Kod bloğu işaretlerini kendisi ekler, gerekirse Discord'un 2000 karakter sınırına sığacak kadar küçültür.
+   - **Düz yazı:** Yalnızca karakterler, tam boyutta.
+
+Yazıda renk olmaz, GIF'lerde o an görünen kare alınır. Düz yazı yalnızca bütün harflerin eşit genişlikte olduğu yerlerde düzgün durur, örneğin Not Defteri. Koyu zeminde negatif gibi görünürse **ASCII gradyanı**nı **Ters** yap.
 
 PNG, JPG, GIF, BMP, WEBP ve TIFF açar.
 
@@ -82,7 +92,7 @@ Program seçimlerini bir sonraki açılışta hatırlar. Kediye sol tıklarsan n
 
 ### Güncelleme
 
-Program açılırken bu GitHub sayfasında yeni sürüm var mı diye bakar, varsa güncellemeden önce sorar. Evet dersen yeni sürümü indirip yeniden başlar. Sürüm numaran kedi menüsünün sağ alt köşesinde yazar. Otomatik güncelleme 1.3 sürümünden itibaren çalışır, daha eski sürümler için yukarıdaki dosyayı indir.
+Program açılırken bu GitHub sayfasında yeni sürüm var mı diye bakar, varsa güncellemeden önce sorar. Evet dersen yeni sürümü indirip yeniden başlar. Sürüm numaran kedi menüsünün sağ alt köşesinde yazar, yanındaki **Güncelleme ara** ile istediğin zaman kendin de bakabilirsin. Otomatik güncelleme 1.3 sürümünden itibaren çalışır, daha eski sürümler için yukarıdaki dosyayı indir.
 
 ### Kaynak koddan çalıştırma
 
