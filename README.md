@@ -14,13 +14,26 @@ The program is not signed, so Windows may show a "Windows protected your PC" war
 
 ### How to use
 
-1. Drag and drop an image onto the window, or click the image area to choose one.
+1. Drag and drop an image onto the window, click the image area to choose one, or copy an image anywhere (a web page, for example) and press **Ctrl+V**.
 2. Set the number of characters with **Detail**. You can also type the number into the box.
 3. Click the **MORE SETTINGS** strip on the left for brightness, contrast, edge detection and more.
 4. Click **Save**. GIFs are saved as animated GIFs, other images as PNG. To save plain text instead, choose **Text file** as the file type.
-5. Click **Copy text** to copy the art as text:
+5. Press **Ctrl+C** to copy the result as an image, ready to paste into a chat or another program. Animated GIFs are copied as a GIF file and stay animated.
+6. Click **Copy text** to copy the art as text:
    - **Discord / WhatsApp:** ready to paste into a message. The code block marks are added for you, and it is made smaller if needed to fit Discord's 2000 character limit.
    - **Plain text:** every character you see, at full size. Each one is written twice side by side, because letters are taller than they are wide and the picture would look stretched otherwise.
+
+Ctrl+V and Ctrl+C work without clicking the window first: having the mouse over it is enough. While the mouse is there, other programs do not receive those two shortcuts. Browsers copy only one frame of an animated GIF, so to keep it moving, save the GIF and drag it in.
+
+Ctrl+C copies whatever is on screen: the image in the Image view, the text in a text view.
+
+### Views and zoom
+
+Use the **Image / Discord / Plain text** switch above the picture to see how the text will look before you copy it. It updates as you change the settings. In the Discord view, the line below the picture shows how many of the 2000 characters are used and turns red if the text had to be made smaller. On a phone or in a narrow window, Discord may still wrap long lines.
+
+Turn the **mouse wheel** over the picture to zoom from 25% to 800%. Drag to move around, and click the wheel or the percentage in the bottom right corner to go back to 100%. You can also drag the zoom bar that appears above the percentage.
+
+### Good to know
 
 Text has no colors, and with GIFs you get the frame shown at that moment. Plain text lines up only where all letters have the same width, such as Notepad. If it looks like a negative on a dark background, set **ASCII gradient** to **Reversed**.
 
@@ -69,13 +82,26 @@ Program imzasız olduğu için Windows "Bilgisayarınızı korudu" uyarısı gö
 
 ### Kullanım
 
-1. Resmi pencereye sürükleyip bırak ya da resim alanına tıklayıp seç.
+1. Resmi pencereye sürükleyip bırak, resim alanına tıklayıp seç ya da herhangi bir yerde (örneğin internette) bir resmi kopyalayıp **Ctrl+V**'ye bas.
 2. **Detay** ile harf sayısını ayarla. Sayıyı kutuya elle de yazabilirsin.
 3. Parlaklık, kontrast, kenar algılama gibi ayarlar için soldaki **EK AYARLAR** şeridine tıkla.
 4. **Kaydet**'e bas. GIF'ler hareketli GIF, diğer resimler PNG olarak kaydedilir. Düz yazı olarak kaydetmek için dosya türünü **Yazı dosyası** seç.
-5. **Yazıyı kopyala** ile sonucu yazı olarak kopyala:
+5. Sonucu resim olarak kopyalamak için **Ctrl+C**'ye bas, sonra sohbete ya da başka bir programa yapıştır. Hareketli GIF'ler GIF dosyası olarak kopyalanır ve hareketli kalır.
+6. **Yazıyı kopyala** ile sonucu yazı olarak kopyala:
    - **Discord / WhatsApp:** Mesaja yapıştırmaya hazır. Kod bloğu işaretlerini kendisi ekler, gerekirse Discord'un 2000 karakter sınırına sığacak kadar küçültür.
    - **Düz yazı:** Ekrandaki bütün karakterler, tam boyutta. Harfler enlerinden uzun olduğu için resim uzamasın diye her biri yan yana iki kez yazılır.
+
+Ctrl+V ve Ctrl+C için önce pencereye tıklaman gerekmez, farenin pencerenin üstünde olması yeter. Fare oradayken bu iki kısayol diğer programlara gitmez. Tarayıcılar hareketli GIF'in yalnızca bir karesini kopyalar, hareketli kalması için GIF'i kaydedip pencereye sürükle.
+
+Ctrl+C ekranda ne varsa onu kopyalar: Resim görünümünde resmi, yazı görünümünde yazıyı.
+
+### Görünümler ve yakınlaştırma
+
+Yazının nasıl görüneceğini kopyalamadan önce görmek için resmin üstündeki **Resim / Discord / Düz yazı** seçicisini kullan. Ayarları değiştirdikçe önizleme de değişir. Discord görünümünde alttaki satır 2000 karakterin kaçının kullanıldığını gösterir, yazı küçültüldüyse kırmızıya döner. Telefonda ya da dar pencerede Discord uzun satırları yine de alta kaydırabilir.
+
+Yakınlaştırmak için resmin üstünde **fare tekerleğini** çevir (%25 - %800). Sürükleyerek gezin, %100'e dönmek için tekerleğe ya da sağ alttaki orana tıkla. Oranın üstünde beliren sütunu da sürükleyebilirsin.
+
+### Bilmen gerekenler
 
 Yazıda renk olmaz, GIF'lerde o an görünen kare alınır. Düz yazı yalnızca bütün harflerin eşit genişlikte olduğu yerlerde düzgün durur, örneğin Not Defteri. Koyu zeminde negatif gibi görünürse **ASCII gradyanı**nı **Ters** yap.
 
