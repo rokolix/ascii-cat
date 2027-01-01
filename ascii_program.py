@@ -24,7 +24,7 @@ from PIL import (Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter, ImageF
                  ImageSequence, ImageTk)
 from tkinterdnd2 import COPY, DND_FILES, TkinterDnD
 
-SURUM = "1.5"        # yeni sürüm çıkarken GitHub'daki etiketle (v1.5) aynı olmalı
+SURUM = "1.5.1"        # yeni sürüm çıkarken GitHub'daki etiketle (v1.5.1) aynı olmalı
 SURUM_ADRESI = "https://api.github.com/repos/rokolix/ascii-cat/releases/latest"
 INDIRME_ADRESI = "https://github.com/rokolix/ascii-cat/releases/download/"
 EXE_ADI = "ASCII-Cat.exe"
@@ -358,14 +358,14 @@ def kenarlari_bul(rgb, dolu, guc):
     return ImageChops.multiply(maske, dolu)
 
 
-def kucult(resim, ayar, yazi=False):
+def kucult(resim, ayar, yarim=False):
     """Resmi, her pikseli bir harf olacak boyuta getirir."""
     resim = resim.convert("RGBA")
     yumusak = ayar["kalite"] in ("Yumuşak küçültme", "İkisi birden")
     suzgec = Image.LANCZOS if yumusak else Image.NEAREST
-    kucuk = resim.copy() if yazi else resim
+    kucuk = resim.copy() if yarim else resim
     kucuk.thumbnail((ayar["detay"], ayar["detay"]), suzgec)
-    if yazi:   # yazıda satırlar harflerin yaklaşık iki katı yüksek: resim uzamasın
+    if yarim:   # satır sayısı yarıya iner
         return resim.resize((kucuk.width, max(round(kucuk.height / 2), 1)), suzgec)
     return kucuk
 
@@ -423,7 +423,7 @@ def kareleri_cevir(yol, ayar):
 
 
 def yaziya_cevir(yol, ayar, sira=0):
-    """Dosyanın sira numaralı karesini düz yazı olarak döndürür."""
+    """Dosyanın sira numaralı karesini, ekrandaki bütün harfleriyle düz yazı olarak döndürür."""
     return kareyi_yaz(kareleri_oku(yol, sira), ayar)
 
 
@@ -438,15 +438,21 @@ def kareleri_oku(yol, sira):
     return kareler
 
 
-def kareyi_yaz(kareler, ayar):
-    """kareler'in sonuncusunu yazıya çevirir."""
+def kareyi_yaz(kareler, ayar, kisa=False):
+    """kareler'in sonuncusunu yazıya çevirir.
+
+    Yazıda satırlar harflerin yaklaşık iki katı yüksektir. Resim uzamasın diye her harf yan yana
+    iki kez yazılır; kisa ise bunun yerine satır sayısı yarıya iner (daha az karakter, daha az detay).
+    """
     harfler, hafiza = harf_dizisi(ayar), {}
     for kare in kareler:
-        resim = kucult(kare, ayar, yazi=True)
+        resim = kucult(kare, ayar, yarim=kisa)
         rgb, dolu = hucreleri_bul(resim, ayar, hafiza)
-    yazi = "".join(harfler[p * len(harfler) // 256] if d else " "
+    kat = 1 if kisa else 2
+    yazi = "".join((harfler[p * len(harfler) // 256] if d else " ") * kat
                    for p, d in zip(gri_yap(rgb).tobytes(), dolu.tobytes()))
-    satirlar = [yazi[i:i + resim.width].rstrip() for i in range(0, len(yazi), resim.width)]
+    en = resim.width * kat
+    satirlar = [yazi[i:i + en].rstrip() for i in range(0, len(yazi), en)]
     return "\n".join(satirlar).strip("\n")   # üstteki ve alttaki boş satırlar gitsin
 
 
@@ -455,7 +461,7 @@ def discord_yazisi(yol, ayar, sira=0):
     kareler = kareleri_oku(yol, sira)
 
     def yaz(detay):
-        yazi = textwrap.dedent(kareyi_yaz(kareler, {**ayar, "detay": detay}))
+        yazi = textwrap.dedent(kareyi_yaz(kareler, {**ayar, "detay": detay}, kisa=True))
         return f"```\n{yazi}\n```" if yazi else ""
 
     sonuc = yaz(ayar["detay"])

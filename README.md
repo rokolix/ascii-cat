@@ -20,7 +20,7 @@ The program is not signed, so Windows may show a "Windows protected your PC" war
 4. Click **Save**. GIFs are saved as animated GIFs, other images as PNG. To save plain text instead, choose **Text file** as the file type.
 5. Click **Copy text** to copy the art as text:
    - **Discord / WhatsApp:** ready to paste into a message. The code block marks are added for you, and it is made smaller if needed to fit Discord's 2000 character limit.
-   - **Plain text:** only the characters, at full size.
+   - **Plain text:** every character you see, at full size. Each one is written twice side by side, because letters are taller than they are wide and the picture would look stretched otherwise.
 
 Text has no colors, and with GIFs you get the frame shown at that moment. Plain text lines up only where all letters have the same width, such as Notepad. If it looks like a negative on a dark background, set **ASCII gradient** to **Reversed**.
 
@@ -75,7 +75,7 @@ Program imzasız olduğu için Windows "Bilgisayarınızı korudu" uyarısı gö
 4. **Kaydet**'e bas. GIF'ler hareketli GIF, diğer resimler PNG olarak kaydedilir. Düz yazı olarak kaydetmek için dosya türünü **Yazı dosyası** seç.
 5. **Yazıyı kopyala** ile sonucu yazı olarak kopyala:
    - **Discord / WhatsApp:** Mesaja yapıştırmaya hazır. Kod bloğu işaretlerini kendisi ekler, gerekirse Discord'un 2000 karakter sınırına sığacak kadar küçültür.
-   - **Düz yazı:** Yalnızca karakterler, tam boyutta.
+   - **Düz yazı:** Ekrandaki bütün karakterler, tam boyutta. Harfler enlerinden uzun olduğu için resim uzamasın diye her biri yan yana iki kez yazılır.
 
 Yazıda renk olmaz, GIF'lerde o an görünen kare alınır. Düz yazı yalnızca bütün harflerin eşit genişlikte olduğu yerlerde düzgün durur, örneğin Not Defteri. Koyu zeminde negatif gibi görünürse **ASCII gradyanı**nı **Ters** yap.
 
