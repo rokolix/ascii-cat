@@ -9,12 +9,15 @@ import math
 import os
 import queue
 import random
+import ssl
 import subprocess
 import sys
 import textwrap
 import threading
 import time
 import tkinter as tk
+import urllib.error
+import urllib.parse
 import urllib.request
 from ctypes import wintypes
 from tkinter import filedialog, messagebox
@@ -24,7 +27,7 @@ from PIL import (Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter, ImageF
                  ImageSequence, ImageTk)
 from tkinterdnd2 import COPY, DND_FILES, TkinterDnD
 
-SURUM = "1.5.1"        # yeni sürüm çıkarken GitHub'daki etiketle (v1.5.1) aynı olmalı
+SURUM = "1.5.2"        # yeni sürüm çıkarken GitHub'daki etiketle (v1.5.2) aynı olmalı
 SURUM_ADRESI = "https://api.github.com/repos/rokolix/ascii-cat/releases/latest"
 INDIRME_ADRESI = "https://github.com/rokolix/ascii-cat/releases/download/"
 EXE_ADI = "ASCII-Cat.exe"
@@ -161,6 +164,8 @@ METINLER = {
     "araniyor": ("Checking...", "Bakılıyor..."),
     "guncel": ("No update available", "Güncelleme yok"),
     "baglanti_yok": ("Connection Error", "Bağlantı Hatası"),
+    "sertifika_hatasi": ("Certificate Error", "Sertifika Hatası"),
+    "sinir_doldu": ("GitHub limit, try later", "GitHub sınırı doldu"),
     "surumunuz": ("Your version", "Sizin sürümünüz"),
     "yeni_surumunuz": ("New version", "Yeni sürüm"),
     "guncelle_soru": ("Do you want to update?", "Güncellemek istiyor musunuz?"),
@@ -191,7 +196,80 @@ def surum_sayisi(surum):
 
 def adresi_ac(adres):
     istek = urllib.request.Request(adres, headers={"User-Agent": "ASCII-Cat"})
-    return urllib.request.urlopen(istek, timeout=8)
+    try:
+        return urllib.request.urlopen(istek, timeout=8)
+    except urllib.error.HTTPError:   # bağlandı ama GitHub reddetti
+        raise
+    except Exception:
+        # Python, Windows'un henüz indirmediği kök sertifikaları ve bazı antivirüslerin
+        # sertifikalarını kabul etmez; Windows'un kendi bağlantısı bunlarla da çalışır.
+        return WindowsBaglantisi(adres)
+
+
+class WindowsBaglantisi:
+    """Adresi Windows'un kendi bağlantısıyla (WinHTTP) açar; sertifikayı Windows denetler."""
+
+    def __init__(self, adres):
+        self.tutamaclar = []
+        self.dll = dll = ctypes.WinDLL("winhttp", use_last_error=True)
+        tutamac, sayi, yazi = ctypes.c_void_p, wintypes.DWORD, wintypes.LPCWSTR
+        dll.WinHttpOpen.argtypes = yazi, sayi, yazi, yazi, sayi
+        dll.WinHttpConnect.argtypes = tutamac, yazi, wintypes.WORD, sayi
+        dll.WinHttpOpenRequest.argtypes = (tutamac, yazi, yazi, yazi, yazi, tutamac, sayi)
+        dll.WinHttpSetTimeouts.argtypes = (tutamac, *[ctypes.c_int] * 4)
+        dll.WinHttpSendRequest.argtypes = (tutamac, yazi, sayi, tutamac, sayi, sayi,
+                                           ctypes.c_size_t)
+        dll.WinHttpReceiveResponse.argtypes = tutamac, tutamac
+        dll.WinHttpQueryHeaders.argtypes = (tutamac, sayi, yazi, tutamac, tutamac, tutamac)
+        dll.WinHttpReadData.argtypes = tutamac, tutamac, sayi, tutamac
+        dll.WinHttpCloseHandle.argtypes = tutamac,
+        for islev in (dll.WinHttpOpen, dll.WinHttpConnect, dll.WinHttpOpenRequest):
+            islev.restype = tutamac
+        parca = urllib.parse.urlsplit(adres)
+        try:
+            oturum = self.ekle(dll.WinHttpOpen("ASCII-Cat", 4, None, None, 0))   # 4: sistem vekili
+            self.olmali(dll.WinHttpSetTimeouts(oturum, 8000, 8000, 8000, 15000))
+            baglanti = self.ekle(dll.WinHttpConnect(oturum, parca.hostname, 443, 0))
+            yol = parca.path + ("?" + parca.query if parca.query else "")
+            self.istek = self.ekle(dll.WinHttpOpenRequest(baglanti, "GET", yol, None, None, None,
+                                                          0x800000))   # yalnızca HTTPS
+            self.olmali(dll.WinHttpSendRequest(self.istek, None, 0, None, 0, 0, 0))
+            self.olmali(dll.WinHttpReceiveResponse(self.istek, None))
+            kod, boy = sayi(), sayi(4)
+            self.olmali(dll.WinHttpQueryHeaders(self.istek, 19 | 0x20000000, None,
+                                                ctypes.byref(kod), ctypes.byref(boy), None))
+            if kod.value != 200:
+                raise urllib.error.HTTPError(adres, kod.value, "", None, None)
+        except BaseException:
+            self.__exit__()
+            raise
+
+    def olmali(self, sonuc):
+        if not sonuc:
+            hata = ctypes.get_last_error()
+            # 12175: güvenli bağlantı kurulamadı, 12037-12045 ve 12057: sertifika sorunları
+            if hata in (12037, 12038, 12044, 12045, 12057, 12157, 12169, 12170, 12175, 12179):
+                raise ssl.SSLError(hata, "WinHTTP")
+            raise OSError(f"WinHTTP {hata}")
+        return sonuc
+
+    def ekle(self, tutamac):
+        self.tutamaclar.append(self.olmali(tutamac))
+        return tutamac
+
+    def read(self, boy=None):
+        if boy is None:
+            return b"".join(iter(lambda: self.read(1 << 16), b""))
+        tampon, okunan = ctypes.create_string_buffer(boy), wintypes.DWORD()
+        self.olmali(self.dll.WinHttpReadData(self.istek, tampon, boy, ctypes.byref(okunan)))
+        return tampon.raw[:okunan.value]
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        while self.tutamaclar:
+            self.dll.WinHttpCloseHandle(self.tutamaclar.pop())
 
 
 def guncelleme_sorgula():
@@ -799,6 +877,7 @@ class AcilirMenu:
         self.tuval.bind("<Leave>", lambda _: self.ciz(None))
         self.tuval.bind("<ButtonRelease-1>", self.tikla)
         self.top.bind("<Escape>", lambda _: self.kapat())
+        self.top.protocol("WM_DELETE_WINDOW", self.kapat)
         self.top.bind("<FocusOut>", lambda _: self.kapat())
         zemin_koy(self.tuval, en, boy, self.px(10), OLUK, KENAR)
         for i in range(1, len(sutunlar)):
@@ -945,6 +1024,7 @@ class GuncellemePenceresi:
             self.yaz(self.px(24), satir_y, metin(ad), SOLUK, 10)
             self.yaz(self.px(190), satir_y, surum, renk, 11, "bold")
         self.top.bind("<Escape>", lambda _: self.kapat())
+        self.top.protocol("WM_DELETE_WINDOW", self.kapat)
         self.top.bind("<Return>", lambda _: self.evet() if not self.indirme else None)
         self.sor(metin("guncelle_soru"), ("evet", self.evet), ("hayir", self.kapat))
         self.top.deiconify()
@@ -1313,6 +1393,7 @@ class Pencere:
         self.panel_pencere = tk.Toplevel(kok, bg=ZEMIN)
         self.panel_pencere.withdraw()
         self.panel_pencere.overrideredirect(True)
+        self.panel_pencere.protocol("WM_DELETE_WINDOW", kok.destroy)   # Alt+F4 programı kapatsın
         govde = tk.Frame(self.panel_pencere, bg=ZEMIN)
         govde.place(x=0, y=0, width=self.panel_en, relheight=1)
         tepe = tk.Canvas(govde, bg=ZEMIN, height=self.px(36), width=1, highlightthickness=0)
@@ -2360,8 +2441,13 @@ class Program:
         def bak():
             try:
                 self.kuyruk.put(("kontrol", None, guncelleme_sorgula(), None))
-            except Exception:   # internet yok ya da GitHub yanıt vermiyor
-                self.kuyruk.put(("kontrol", None, "baglanti_yok", None))
+            except Exception as hata:
+                sebep = "baglanti_yok"
+                if isinstance(hata, ssl.SSLError):
+                    sebep = "sertifika_hatasi"
+                elif isinstance(hata, urllib.error.HTTPError) and hata.code in (403, 429):
+                    sebep = "sinir_doldu"
+                self.kuyruk.put(("kontrol", None, sebep, None))
 
         threading.Thread(target=bak, daemon=True).start()
 
