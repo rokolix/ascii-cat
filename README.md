@@ -1,6 +1,18 @@
+<div align="center">
+
+<img src="images/logo.png" width="160" alt="ASCII-Cat logo">
+
 # ASCII-Cat
 
+Turn images and GIFs into colored ASCII art
+
 [English](#english) | [Türkçe](#türkçe)
+
+<a href="https://github.com/rokolix/ascii-cat/releases/latest/download/ASCII-Cat.exe"><img src="images/download.png" height="44" alt="Download for Windows"></a>
+
+<img src="images/demo.gif" width="420" alt="ASCII-Cat turning an animated cat into ASCII art">
+
+</div>
 
 ## English
 
@@ -27,6 +39,8 @@ Ctrl+V and Ctrl+C work without clicking the window first: having the mouse over 
 
 Ctrl+C copies whatever is on screen: the image in the Image view, the text in a text view.
 
+<img src="images/settings.png" width="600" alt="The window with More settings open">
+
 ### Views and zoom
 
 Use the **Image / Discord / Plain text** switch above the picture to see how the text will look before you copy it. It updates as you change the settings. In the Discord view, the line below the picture shows how many of the 2000 characters are used and turns red if the text had to be made smaller. On a phone or in a narrow window, Discord may still wrap long lines.
@@ -40,6 +54,8 @@ Text has no colors, and with GIFs you get the frame shown at that moment. Plain 
 Opens PNG, JPG, GIF, BMP, WEBP and TIFF.
 
 ### Theme and language
+
+<img src="images/themes.png" alt="The four themes: Original, Blue, White and Dark">
 
 **Right-click the cat** in the top left corner of the window to open the menu:
 
@@ -95,6 +111,8 @@ Ctrl+V ve Ctrl+C için önce pencereye tıklaman gerekmez, farenin pencerenin ü
 
 Ctrl+C ekranda ne varsa onu kopyalar: Resim görünümünde resmi, yazı görünümünde yazıyı.
 
+<img src="images/settings.png" width="600" alt="Ek ayarlar açıkken program penceresi">
+
 ### Görünümler ve yakınlaştırma
 
 Yazının nasıl görüneceğini kopyalamadan önce görmek için resmin üstündeki **Resim / Discord / Düz yazı** seçicisini kullan. Ayarları değiştirdikçe önizleme de değişir. Discord görünümünde alttaki satır 2000 karakterin kaçının kullanıldığını gösterir, yazı küçültüldüyse kırmızıya döner. Telefonda ya da dar pencerede Discord uzun satırları yine de alta kaydırabilir.
@@ -108,6 +126,8 @@ Yazıda renk olmaz, GIF'lerde o an görünen kare alınır. Düz yazı yalnızca
 PNG, JPG, GIF, BMP, WEBP ve TIFF açar.
 
 ### Tema ve dil
+
+<img src="images/themes.png" alt="Dört tema: Orijinal, Blue, White ve Dark">
 
 Program İngilizce açılır. Menüyü açmak için pencerenin sol üstündeki **kediye sağ tıkla**:
 
